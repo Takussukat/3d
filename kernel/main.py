@@ -971,7 +971,9 @@ def add_base(figure, diameter, height=3.2, bevel=0.8, sink=0.6):
         tri = merged.triangles
         volumes = np.bincount(labels, weights=np.einsum('ij,ij->i', tri[:, 0],
                                                          np.cross(tri[:, 1], tri[:, 2])) / 6.0)
-        small = counts < 0.01 * counts.max()
+        # Petit = peu de faces OU peu de volume : une piece tres detaillee mais minuscule, detachee
+        # dans un casque creux (armure animee du 2026-11-29 : 274 000 faces, 0,6 mm3).
+        small = (counts < 0.01 * counts.max()) | (np.abs(volumes) < 0.01 * volumes.max())
         pockets = (volumes < 0) & ~small
         removed = dict(fragments=int(small.sum()), air_pockets=int(pockets.sum()))
         keep = ~np.isin(labels, np.flatnonzero(small | pockets))
