@@ -960,17 +960,29 @@ def add_base(figure, diameter, height=3.2, bevel=0.8, sink=0.6):
     figure.apply_translation([-cx, -cy, height - sink - bottom])
     feet_radius = float(np.linalg.norm(feet[:, :2] - [cx, cy], axis=1).max())
     merged = trimesh.boolean.union([figure, disc], engine='manifold')
-    # Des pointes (griffes, poils) qui effleurent le dessus du socle donnent des micro-eclats
-    # separes (loup du 2026-11-24 : 4 morceaux de 20 a 120 faces) : on les retire.
-    parts = merged.split(only_watertight=False)
-    biggest = max(len(part.faces) for part in parts)
-    merged = trimesh.util.concatenate([part for part in parts if len(part.faces) >= 0.01 * biggest])
+    # Morceaux apres l'union, sans split() (memoire a 6 M de faces) :
+    # - micro-eclats de pointes qui effleurent le socle (loup du 2026-11-24 : 20 a 120 faces) ;
+    # - poches d'air fermees entre le socle et un rocher genere sous les pieds (chevalier
+    #   spectral du 2026-12-03 : 239 mm3, volume negatif). On les retire : la piece est pleine.
+    labels = trimesh.graph.connected_component_labels(merged.face_adjacency, len(merged.faces))
+    removed = dict(fragments=0, air_pockets=0)
+    if labels.max() > 0:
+        counts = np.bincount(labels)
+        tri = merged.triangles
+        volumes = np.bincount(labels, weights=np.einsum('ij,ij->i', tri[:, 0],
+                                                         np.cross(tri[:, 1], tri[:, 2])) / 6.0)
+        small = counts < 0.01 * counts.max()
+        pockets = (volumes < 0) & ~small
+        removed = dict(fragments=int(small.sum()), air_pockets=int(pockets.sum()))
+        keep = ~np.isin(labels, np.flatnonzero(small | pockets))
+        merged = trimesh.Trimesh(merged.vertices, merged.faces[keep], process=True)
+        del tri
     stats = mesh_stats(merged)
     ok = bool(merged.is_volume and stats['nonmanifold_edges'] == 0
               and len(merged.split(only_watertight=False)) == 1)
     if ok:
         merged.export(BASE_STL)
-    return dict(diameter_mm=diameter, height_mm=height, feet_radius_mm=round(feet_radius, 2),
+    return dict(removed=removed, diameter_mm=diameter, height_mm=height, feet_radius_mm=round(feet_radius, 2),
                 feet_overhang=feet_radius > radius - bevel, ok=ok, stl=BASE_STL.name if ok else None,
                 total_height_mm=round(float(merged.extents[2]), 2), faces=stats['faces'])
 
