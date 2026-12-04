@@ -64,8 +64,8 @@ def fiche(slug, summary, stl, with_base, description):
     x, y, z = mesh.extents
     import re
     diameter = re.search(r'-socle([0-9.]+)-', with_base.name).group(1) if with_base else None
-    style = ('miniature de jeu, échelle héroïque 32 mm' if job.get('style') == 'miniature'
-             else 'objet')
+    style = {'miniature': 'miniature de jeu, échelle héroïque 32 mm',
+             'noel': 'figurine de Noël décorative et de collection, à peindre'}.get(job.get('style'), 'objet')
     lines = [
         f"# {job.get('name') or slug}",
         '',

@@ -17,6 +17,8 @@ Répondre en français.
   Kaggle a nvcc 13) pour le dataset `trellis2-compiled-wheels`.
 - `stl_factory.py` : lanceur local (CLI `kaggle`). `--jusqua image` teste SDXL seul, sans dataset.
   `--style miniature` (prompt figurine + socle `add_base`, union manifold3d), `--variantes N` (planche d'images, sans 3D).
+  `--style noel` (thème en cours depuis le 2026-12-05 : figurines de Noël, 60 mm, socle 40) ; idées dans
+  `catalogue/idees.txt`, ancien thème fantasy dans `catalogue/idees-fantasy.txt`.
   Les suffixes de `STYLES` doivent rester courts : SDXL tronque à 75 tokens (miniature = 31 tokens). Il intègre le travail dans la ligne `JOB = {}  # @@JOB@@`,
   pousse le kernel, attend la fin et télécharge les sorties dans `resultats/`.
 

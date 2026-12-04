@@ -22,6 +22,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 KERNEL_SOURCE = HERE / 'kernel' / 'main.py'
 MARKER = '# @@JOB@@'
 # Kernels de preparation du mode hors ligne (sorties montees dans le kernel principal).
+DEFAULT_SIZE = {'miniature': 32.0, 'noel': 60.0}   # hauteur par defaut (mm), socle non compris
 OFFLINE_KERNELS = {'prepare_env': 'stl-factory-env', 'prepare_models': 'stl-factory-models'}
 
 
@@ -196,7 +197,7 @@ def run_batch(args, user, kernel_id):
         sys.exit('--variantes ne sert qu\'avec des prompts texte')
     common = dict(name=args.name, style=args.style, image_steps=args.steps, resolution=args.finesse,
                   relief_mm=args.relief,
-                  size_mm=args.size or (32.0 if args.style == 'miniature' else 100.0))
+                  size_mm=args.size or DEFAULT_SIZE.get(args.style, 100.0))
     if args.socle is not None:
         common['base_mm'] = args.socle
     if args.variantes > 1:
@@ -241,7 +242,7 @@ def main():
         p.add_argument('--size', type=float,
                        help='plus grande dimension en mm, socle non compris '
                             '(defaut : 32 en miniature, 100 sinon)')
-        p.add_argument('--style', choices=['objet', 'miniature'], default='objet',
+        p.add_argument('--style', choices=['objet', 'miniature', 'noel'], default='objet',
                        help='miniature : prompt figurine de jeu + socle rond')
         p.add_argument('--socle', type=float,
                        help='diametre du socle en mm, 0 = sans (defaut : 25 en miniature)')
@@ -263,7 +264,7 @@ def main():
                    help='liste JSON de {"name", "prompt"} ou {"name", "image"}, '
                         'avec en option "seed", "size", "socle" par figurine')
     p.add_argument('--name', required=True, help='nom du lot (dossier de resultats)')
-    p.add_argument('--style', choices=['objet', 'miniature'], default='miniature')
+    p.add_argument('--style', choices=['objet', 'miniature', 'noel'], default='miniature')
     p.add_argument('--size', type=float, help='hauteur par defaut (32 en miniature)')
     p.add_argument('--socle', type=float, help='diametre du socle par defaut')
     p.add_argument('--variantes', type=int, default=1, help='N > 1 : planches seulement, sans 3D')
@@ -298,7 +299,7 @@ def main():
 
     if args.command == 'lot':
         return run_batch(args, user, kernel_id)
-    size = args.size or (32.0 if args.style == 'miniature' else 100.0)
+    size = args.size or DEFAULT_SIZE.get(args.style, 100.0)
     job = dict(mode='text' if args.command == 'texte' else 'image', name=args.name,
                size_mm=size, seed=args.seed, image_steps=args.steps, style=args.style,
                resolution=args.finesse, relief_mm=args.relief)

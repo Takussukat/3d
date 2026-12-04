@@ -135,6 +135,16 @@ STYLES = dict(
                   'transparent, glowing, painted colors, photo, text, watermark, blurry, lowres, '
                   'deformed hands, extra limbs, harsh shadows')),
 )
+# Figurines de Noel : objets de decoration et de collection (pas de jeu), style mignon et stylise,
+# sans neige qui tombe ni guirlandes lumineuses (inimprimables). Socle rond de 40 mm par defaut.
+STYLES['noel'] = dict(
+    base_mm=40,
+    suffix=(', christmas collectible figurine, grey resin sculpt, charming stylized proportions, '
+            'bold silhouette, crisp sculpted details, full body, front view, centered, '
+            'plain grey background, studio lighting'),
+    negative=('base, pedestal, scenery, multiple figures, cropped, cut off, thin loose strands, '
+              'floating particles, snowfall, smoke, glowing lights, transparent, painted colors, photo, '
+              'text, watermark, blurry, lowres, deformed hands, extra limbs, harsh shadows'))
 if JOB['style'] not in STYLES:
     raise ValueError(f"style inconnu : {JOB['style']} (choix : {', '.join(STYLES)})")
 STYLE = STYLES[JOB['style']]

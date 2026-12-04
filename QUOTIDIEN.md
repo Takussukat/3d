@@ -1,4 +1,10 @@
-# Production quotidienne : 4 figurines fantasy JDR
+# Production quotidienne : 4 figurines du thème en cours
+
+**Thème en cours : NOËL** (depuis le 2026-12-05), style `noel`. Le thème est défini par
+`catalogue/idees.txt` et `THEME_STYLE` ci-dessous ; l'ancien thème fantasy JDR (style `miniature`)
+est archivé dans `catalogue/idees-fantasy.txt`.
+
+`THEME_STYLE=noel`
 
 Procédure suivie chaque jour par la session automatique (tâche planifiée). Tout se passe dans le
 dépôt, sur la branche de travail. Durée : ~2 h, dont ~1 h 45 de GPU Kaggle (environ 12 h sur le quota de 30 h par semaine).
@@ -30,27 +36,28 @@ contient des lignes datées DATE, la production du jour est faite : ne rien lanc
 compte rendu et s'arrêter.
 
 - Lire `catalogue/historique.csv` (déjà publiées) et `catalogue/idees.txt`.
-- Prendre 4 concepts **jamais publiés**, de **catégories différentes** (par exemple un héros, un
-  monstre, une grande créature, une bête ou un PNJ). Si la liste s'épuise, inventer des concepts du
-  même genre et les ajouter à `idees.txt`. Jamais de personnage protégé (Warhammer, D&D « product
-  identity », Pokémon, films…).
-- Pour chacun, un prompt anglais de 30 mots maximum : le personnage, sa pose, son équipement.
-  Pas de mots de style (le style `miniature` les ajoute). Préférer armes tenues près du corps,
-  formes épaisses, pas de fumée, chaînes ni mèches fines.
-- Taille : 32 mm pour un humanoïde, 45–60 mm pour une grande créature (`"size"`), avec un socle
-  adapté (`"socle"` : 25 humanoïde, 32–40 grand, 50 très grand).
+- Prendre 4 concepts **jamais publiés**, de **catégories différentes** (Noël : personnage,
+  crèche, animal, décoration, objet). Si la liste s'épuise, inventer des concepts du même thème et
+  les ajouter à `idees.txt`. Jamais de personnage protégé (Rudolph, Frosty, Grinch, personnages de
+  films ou de marques, Warhammer, Pokémon…).
+- Pour chacun, un prompt anglais de 30 mots maximum : le sujet, sa pose, ses accessoires.
+  Pas de mots de style (le style `THEME_STYLE` les ajoute). Préférer objets tenus près du corps,
+  formes épaisses, pas de fumée, neige qui tombe, guirlandes lumineuses ni mèches fines.
+- Taille et socle (`"size"`, `"socle"`) — Noël : 60 mm pour un personnage, 45–50 mm pour un animal
+  ou un petit objet, 70–80 mm pour un sapin ou une maison ; socle 40 mm (50 pour les grandes
+  pièces). Fantasy : 32 mm et socle 25 pour un humanoïde, 45–60 mm et 32–40 pour un grand.
 
 Écrire `build/jour/planches.json` :
 
 ```json
-[{"name": "Gobelin archer", "prompt": "a goblin archer with a short bow and a quiver, aiming"},
- {"name": "Ogre massue", "prompt": "an ogre with a tree-trunk club, heavy belly", "size": 55, "socle": 40}]
+[{"name": "Pere Noel a la hotte", "prompt": "a jolly santa claus carrying a big sack of presents over his shoulder, round belly, fur-trimmed coat, boots"},
+ {"name": "Renne", "prompt": "a reindeer with large antlers and a bell collar, standing", "size": 50, "socle": 40}]
 ```
 
 ## 2. Planches de variantes (~15 min)
 
 ```bash
-python stl_factory.py lot build/jour/planches.json --name planches-DATE --variantes 4
+python stl_factory.py lot build/jour/planches.json --name planches-DATE --variantes 4 --style noel
 ```
 
 Résultat : `resultats/planches-DATE/<slug>/planche.png` et `variantes/graine-*.png`.
@@ -74,7 +81,7 @@ Si aucune variante n'est correcte, écarter la figurine du jour (3 au lieu de 4,
 ## 4. 3D, réparation, socle (~1 h 30)
 
 ```bash
-python stl_factory.py lot build/jour/3d.json --name lot-DATE --finesse 1536
+python stl_factory.py lot build/jour/3d.json --name lot-DATE --finesse 1536 --style noel
 ```
 
 Finesse 1536 : barbes, gravures et textures nettement plus fines qu'en 1024 (comparaison du
@@ -86,8 +93,9 @@ Vérifier pour chaque figurine `repair_report.json` : statut `TOPOLOGY_AND_SAMPL
 ## 5. Descriptions de vente
 
 Pour chaque figurine réussie, écrire `resultats/lot-DATE/<slug>.description.txt` : 3 à 5 phrases
-en français, vivantes, pour une fiche produit (qui est le personnage, son allure, son usage en
-partie), sans promesse invérifiable (« testée à l'impression » est faux).
+en français, vivantes, pour une fiche produit (qui est le personnage, son allure, son usage :
+décoration de Noël, crèche, cadeau, objet à peindre ; en partie de jeu pour le thème fantasy),
+sans promesse invérifiable (« testée à l'impression » est faux).
 
 ## 6. Publication sur Kaggle
 
