@@ -312,7 +312,19 @@ def run_job():
         return
     if JOB['mode'] == 'text':
         run([python, '-u', me], env=dict(env, STL_STAGE='image'), timeout=1800)
-    run([python, '-u', me], env=dict(env, STL_STAGE='infer'), timeout=10800)
+    try:
+        run([python, '-u', me], env=dict(env, STL_STAGE='infer'), timeout=10800)
+    except subprocess.CalledProcessError:
+        # Une forme massive (ourson polaire du 2026-12-06) peut saturer les 16 Go du T4 au decodage
+        # 1536 : on refait la figurine en 1024 plutot que de la perdre.
+        error = OUT / 'error_infer.txt'
+        if RESOLUTION != 1536 or not error.is_file() or 'OutOfMemoryError' not in error.read_text():
+            raise
+        error.rename(OUT / 'error_infer_1536_oom.txt')
+        print('Memoire GPU insuffisante en 1536 : nouvel essai en 1024', flush=True)
+        retry = dict(JOB, resolution=1024)
+        env = dict(env, STL_JOB=json.dumps(retry))
+        run([python, '-u', me], env=dict(env, STL_STAGE='infer'), timeout=10800)
     try:
         run([python, '-u', me], env=dict(env, STL_STAGE='repair'), timeout=3600)
     except subprocess.SubprocessError as exc:
