@@ -8,8 +8,10 @@ Répondre en français.
   Il se relance lui-même avec `STL_STAGE` = `image` → `infer` → `repair` pour libérer la VRAM entre les étapes.
   - `image` : SDXL + VAE fp16-fix → `reference.png` (mode texte uniquement)
   - `infer` : TRELLIS.2-4B, révision `75fbf018…`, cascade 512→1024, encodeur DINOv3 officiel
-    lu depuis un dataset Kaggle privé (taille vérifiée), remeshing CuMesh patché par blocs (`patched_source`)
-    puis débruitage qui garde les arêtes (`denoise_mesh` : filtrage bilatéral des normales), traits nets
+    lu depuis un dataset Kaggle privé (taille vérifiée), remeshing CuMesh patché par blocs (`patched_source`).
+    Ce remeshing part d'une distance non signée : il laisse une peau double de ~0,01 mm (STL creux, non
+    imprimable). `solidify` la remplit (voxels 0,05 mm, fentes < 1,6 mm bouchées, surface nets recollée
+    sur la peau, `plein`/`fermeture_mm`), puis débruitage qui garde les arêtes (`denoise_mesh` : filtrage bilatéral des normales), traits nets
     (`sharpen_geometry`, `nettete` = 3 : masque flou sur la forme, adouci le long de la surface)
     puis détails de l'image (`transfer_image_details`, 0,12 mm : caméra retrouvée par la silhouette de
     `conditioning.png`, détails fins de l'image recalés et reportés sur la face visible)
@@ -43,4 +45,4 @@ Répondre en français.
 ## Idées suivantes
 - Interface Gradio (lancement + aperçu 3D)
 - File d'attente pour plusieurs travaux
-- Vérification de l'épaisseur des parois avant impression
+- Épaissir automatiquement les parties de moins de 0,5 mm (le contrôle `outils/epaisseur.py` les signale déjà)

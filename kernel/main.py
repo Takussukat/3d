@@ -33,6 +33,8 @@ DEFAULTS = dict(
     guidance=7.0,
     simplify_faces=None,         # plafond de triangles ; None = 3 M en 1024, 6 M en 1536
     project_back=0.9,            # recolle les sommets remailles sur la surface TRELLIS (0 = non)
+    plein=True,                  # remplit la peau double du remeshing (sinon STL creux, ~0,01 mm de paroi)
+    fermeture_mm=0.8,            # fentes plus etroites que 2 x fermeture bouchees (bords de manteau ouverts)
     nettete=3.0,                 # traits nets : accentue rainures et aretes de la forme, lisse les facettes (0 = non)
     details_image_mm=0.12,       # details fins de l'image de reference reportes sur la face visible (0 = non)
     debruitage=True,             # debruitage qui garde les aretes : grain, dents de scie, peau d'orange
@@ -530,7 +532,25 @@ def infer():
     colors, relief_info = None, None
     if texture is not None:
         colors = sample_texture(v, texture)
-    mesh = trimesh.Trimesh(v.cpu().numpy(), f.cpu().numpy(), process=False)
+    v, f = v.cpu().numpy(), f.cpu().numpy()
+    solid_info = None
+    if JOB['plein']:                                  # la peau double du remeshing devient un volume plein
+        record('remplissage', faces=len(f))
+        unit = SIZE / float((v.max(0) - v.min(0)).max())                 # mm par unite TRELLIS
+        try:
+            nv, nf, solid_info = solidify(v.astype(np.float64) * unit, f.astype(np.int64),
+                                          close=float(JOB['fermeture_mm']))
+        except Exception as error:                    # jamais bloquant : la peau reste, signalee
+            nv = nf = None
+            solid_info = dict(ok=False, error=repr(error)[:300])
+        if solid_info['ok']:
+            if colors is not None:                    # couleurs du sommet le plus proche
+                from scipy.spatial import cKDTree
+                colors = colors[cKDTree(v).query(nv / unit, workers=-1)[1]]
+            v, f = nv / unit, nf
+        del nv, nf
+        gc.collect()
+    mesh = trimesh.Trimesh(v, f, process=False)
     denoise_info = []
     if JOB['debruitage']:                             # d'abord : escaliers de voxels et grain de TRELLIS
         record('debruitage', vertices=len(mesh.vertices))
@@ -583,7 +603,8 @@ def infer():
     mesh.export(RAW_STL)
     mesh.export(OUT / f'{SLUG}.glb')                 # en couleur si la texture a ete generee
     record('mesh_ready', vertices=len(mesh.vertices), faces=len(mesh.faces), raw=raw_stats,
-           max_faces=MAX_FACES, projection=projection, debruitage=denoise_info, nettete=sharpen_info,
+           max_faces=MAX_FACES, projection=projection, plein=solid_info, debruitage=denoise_info,
+           nettete=sharpen_info,
            details_image=details_info, relief=relief_info, allegement=final_info,
            watertight=bool(mesh.is_watertight), winding_consistent=bool(mesh.is_winding_consistent),
            bounds_mm=mesh.bounds.tolist(), elapsed_seconds=time.monotonic() - started,
@@ -897,6 +918,220 @@ def denoise_mesh(mesh, sigma=0.35, normal_iterations=15, vertex_iterations=15):
     mesh.vertices = vertices
     return dict(sigma=sigma, normal_iterations=normal_iterations, vertex_iterations=vertex_iterations,
                 mean_shift=float(shift.mean()), p99_shift=float(np.percentile(shift, 99)), max_shift=float(shift.max()))
+
+
+def solidify(vertices, faces, pitch=0.05, close=0.8, grow=3, sigma=0.8, snap=3.0, max_cells=450e6,
+              iterations=150):
+    """Remplit la peau double laissee par le remeshing (sommets en mm) : volume plein, etanche.
+
+    Le dual contouring de CuMesh part d'une distance non signee : il entoure la surface TRELLIS de
+    deux nappes, que la projection (project_back 0,9) rapproche a ~0,01 mm. Le STL etait une peau
+    creuse (berger du 2026-12-04 : 88 mm3 de matiere, coupe a mi-hauteur 0,7 mm2 sur 160).
+    Voxels de 0,05 mm : la peau fait mur, l'exterieur est rempli depuis le bord apres une fermeture
+    de `close` mm (fentes des nappes ouvertes de TRELLIS, bords de manteau), tout le reste est plein.
+    Surface nets, puis chaque sommet est recolle sur la peau d'origine (point le plus proche, dans
+    l'axe de la normale) ; les bouchons des fentes deviennent des membranes lisses.
+    Teste en local : berger 5,8 M triangles -> 7 530 mm3, 5,1 M triangles, 110 s, 5 Go."""
+    import numpy as np
+    import trimesh
+    from scipy import ndimage
+    from scipy.spatial import cKDTree
+    from scipy.sparse import csgraph
+    started = time.monotonic()
+    lo, hi = vertices.min(0), vertices.max(0)
+    margin = close + 6 * pitch
+    size = hi - lo + 2 * margin
+    pitch = max(pitch, float((np.prod(size) / max_cells) ** (1 / 3)))
+    shape = tuple((np.ceil(size / (2 * pitch)).astype(int) + 1) * 2)      # pair : blocs 2x2x2
+    origin = lo - margin
+    wall = rasterize_surface(vertices, faces, origin, pitch, shape)
+    # Fermeture au pas double : bouche les fentes qui menent au creux de la peau.
+    coarse = wall.reshape(shape[0] // 2, 2, shape[1] // 2, 2, shape[2] // 2, 2).any(axis=(1, 3, 5))
+    radius = close / (2 * pitch)
+    labels, _ = ndimage.label(ndimage.distance_transform_edt(~coarse) > radius)
+    outside = labels == labels[0, 0, 0]
+    del labels
+    outside = (ndimage.distance_transform_edt(~outside) <= radius) & ~coarse
+    del coarse
+    # Exterieur fin : germes grossiers (sans mur), puis `grow` voxels fins jusqu'a la peau.
+    seeds = outside.repeat(2, 0).repeat(2, 1).repeat(2, 2)
+    del outside
+    solid = ~ndimage.binary_dilation(seeds, ndimage.generate_binary_structure(3, 1),
+                                     iterations=grow, mask=~wall)
+    del seeds, wall
+    solid[[0, -1]] = False
+    solid[:, [0, -1]] = False
+    solid[:, :, [0, -1]] = False
+    volume = float(solid.sum()) * pitch ** 3
+    field = ndimage.gaussian_filter(solid.astype(np.float32), sigma)
+    del solid
+    v, f = surface_nets(field, 0.5, origin, pitch)
+    del field
+    gc.collect()
+    print(f'Remplissage : pas {pitch:.3f} mm, {volume:.0f} mm3, {len(f)} triangles, '
+          f'{time.monotonic() - started:.0f} s', flush=True)
+    # Recollage : point le plus proche de la peau (6 triangles candidats), accepte s'il est dans
+    # l'axe de la normale et sur un triangle de meme orientation (pas sur la paroi d'une fente ni
+    # sur le rebord d'une nappe ouverte, ou la peau fait demi-tour en quelques microns).
+    tree = cKDTree(vertices[faces].mean(1))
+    normals = mesh_vertex_normals(v, f)
+    best = np.full(len(v), np.inf)
+    target = v.copy()
+    face_id = np.zeros(len(v), np.int64)
+    for start in range(0, len(v), 1_000_000):
+        points = v[start:start + 1_000_000]
+        part = slice(start, start + len(points))
+        _, candidates = tree.query(points, k=6, workers=-1)
+        for j in range(candidates.shape[1]):
+            q = trimesh.triangles.closest_point(vertices[faces[candidates[:, j]]], points)
+            d = np.linalg.norm(q - points, axis=1)
+            better = d < best[part]
+            best[part][better] = d[better]
+            target[part][better] = q[better]
+            face_id[part][better] = candidates[better, j]
+    del tree
+    skin_normals = np.cross(vertices[faces[:, 1]] - vertices[faces[:, 0]],
+                            vertices[faces[:, 2]] - vertices[faces[:, 0]])
+    skin_normals /= np.maximum(np.linalg.norm(skin_normals, axis=1, keepdims=True), 1e-12)
+    along = np.abs(((target - v) * normals).sum(1)) / np.maximum(best, 1e-12)
+    ok = ((best <= snap * pitch) & ((along > 0.7) | (best < 0.3 * pitch))
+          & (np.abs((skin_normals[face_id] * normals).sum(1)) > 0.6))
+    del skin_normals, face_id
+    a = mesh_adjacency(f, len(v))
+    deg = np.asarray(a.sum(1)).ravel()
+    for _ in range(2):                    # sommet recolle isole au milieu d'un bouchon : libre
+        ok &= (a @ ok.astype(float)) / deg >= 0.5
+    free = np.flatnonzero(~ok)            # bords des bouchons : deux rangs de plus liberes
+    _, labels = csgraph.connected_components(a[free][:, free], directed=False)
+    edge = np.zeros(len(v), bool)
+    edge[free[np.bincount(labels)[labels] >= 30]] = True
+    for _ in range(2):
+        edge |= (a @ edge.astype(float)) > 0
+    ok &= ~edge
+    # Raccord en douceur : poids lisse sur 3 rangs, puis p = w * cible + (1 - w) * moyenne des
+    # voisins (w = 0 dans les bouchons : membrane lisse ; w = 1 loin des bords : peau d'origine).
+    weight = ok.astype(float)
+    for _ in range(3):
+        weight = (a @ weight + weight) / (deg + 1)
+    weight = np.where(ok, np.clip(2 * weight - 1, 0, 1), 0.0)
+    before = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+    moved = v.copy()
+    moved[ok] = target[ok]
+    for _ in range(4):
+        moved = blend_toward(moved, target, weight, a, deg, iterations)
+        after = np.cross(moved[f[:, 1]] - moved[f[:, 0]], moved[f[:, 2]] - moved[f[:, 0]])
+        flipped = np.unique(f[(after * before).sum(1) <= 0])
+        if not len(flipped):
+            break
+        weight[flipped] = 0.0                                             # triangle retourne : libre
+    else:
+        moved[flipped] = v[flipped]
+    info = dict(ok=bool(len(f) and volume > 0), pitch_mm=round(pitch, 4), close_mm=close,
+                volume_mm3=round(volume, 1), faces=int(len(f)), snapped=round(float((weight > 0.5).mean()), 3),
+                seconds=round(time.monotonic() - started, 1))
+    return moved, f, info
+
+
+def rasterize_surface(vertices, faces, origin, pitch, shape, chunk=500_000):
+    """Voxels touches par la surface : points barycentriques espaces de moins d'un demi-voxel."""
+    import numpy as np
+    grid = np.zeros(shape, bool)
+    for start in range(0, len(faces), chunk):
+        tri = vertices[faces[start:start + chunk]]
+        longest = np.linalg.norm(tri - np.roll(tri, 1, axis=1), axis=2).max(1)
+        level = np.clip(np.ceil(longest / (0.5 * pitch)).astype(int), 1, 64)
+        for s in np.unique(level):
+            t = tri[level == s]
+            i, j = np.meshgrid(np.arange(s + 1), np.arange(s + 1), indexing='ij')
+            keep = i + j <= s
+            u, w = i[keep] / s, j[keep] / s
+            points = (t[:, None, 0] * (1 - u - w)[None, :, None] + t[:, None, 1] * u[None, :, None]
+                      + t[:, None, 2] * w[None, :, None]).reshape(-1, 3)
+            idx = np.floor((points - origin) / pitch).astype(np.int32)
+            grid[idx[:, 0], idx[:, 1], idx[:, 2]] = True
+    return grid
+
+
+def surface_nets(field, iso, origin, pitch):
+    """Surface nets : un sommet par cellule coupee (moyenne des points de coupe de ses aretes), un quad
+    par arete coupee, normales vers l'exterieur (champ > iso = plein). Bord du champ vide."""
+    import numpy as np
+    inside = field > iso
+    ny, nz = inside.shape[1] - 1, inside.shape[2] - 1
+    rings, points = [], []
+    for axis in range(3):
+        low = [slice(None)] * 3
+        high = [slice(None)] * 3
+        low[axis], high[axis] = slice(0, -1), slice(1, None)
+        idx = np.argwhere(inside[tuple(low)] != inside[tuple(high)]).astype(np.int64)
+        up = idx.copy()
+        up[:, axis] += 1
+        f0 = field[idx[:, 0], idx[:, 1], idx[:, 2]].astype(np.float64)
+        f1 = field[up[:, 0], up[:, 1], up[:, 2]].astype(np.float64)
+        point = idx.astype(np.float64)
+        point[:, axis] += np.clip((iso - f0) / np.where(f1 == f0, 1, f1 - f0), 0, 1)
+        u, w = ((1, 2), (2, 0), (0, 1))[axis]                              # u x w = axe
+        ring = []
+        for du, dw in ((-1, -1), (0, -1), (0, 0), (-1, 0)):
+            cell = idx.copy()
+            cell[:, u] += du
+            cell[:, w] += dw
+            ring.append((cell[:, 0] * ny + cell[:, 1]) * nz + cell[:, 2])
+        ring = np.stack(ring, 1)
+        outward = inside[idx[:, 0], idx[:, 1], idx[:, 2]]                 # plein en bas : normale +axe
+        ring[~outward] = ring[~outward][:, ::-1]
+        rings.append(ring)
+        points.append(point)
+    ring, point = np.concatenate(rings), np.concatenate(points)
+    del rings, points
+    ids, quads = np.unique(ring, return_inverse=True)
+    quads = quads.reshape(ring.shape)
+    del ring
+    count = np.bincount(quads.ravel(), minlength=len(ids))
+    vertices = np.stack([np.bincount(quads.ravel(), weights=np.repeat(point[:, k], 4), minlength=len(ids))
+                         for k in range(3)], 1) / count[:, None]
+    vertices = origin + (vertices + 0.5) * pitch                         # echantillon i : centre du voxel i
+    d02 = np.linalg.norm(vertices[quads[:, 0]] - vertices[quads[:, 2]], axis=1)
+    d13 = np.linalg.norm(vertices[quads[:, 1]] - vertices[quads[:, 3]], axis=1)
+    short = (d02 <= d13)[:, None]                                         # coupe par la diagonale courte
+    first = np.where(short, quads[:, [0, 1, 2]], quads[:, [0, 1, 3]])
+    second = np.where(short, quads[:, [0, 2, 3]], quads[:, [1, 2, 3]])
+    return vertices, np.concatenate([first, second]).astype(np.int64)
+
+
+def mesh_adjacency(faces, count):
+    import numpy as np
+    from scipy import sparse
+    edges = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    edges = np.concatenate([edges, edges[:, ::-1]])
+    matrix = sparse.csr_matrix((np.ones(len(edges)), (edges[:, 0], edges[:, 1])), shape=(count, count))
+    matrix.data[:] = 1.0
+    return matrix
+
+
+def mesh_vertex_normals(vertices, faces):
+    import numpy as np
+    normals = np.cross(vertices[faces[:, 1]] - vertices[faces[:, 0]], vertices[faces[:, 2]] - vertices[faces[:, 0]])
+    out = np.zeros_like(vertices)
+    for k in range(3):
+        out += np.stack([np.bincount(faces[:, k], weights=normals[:, c], minlength=len(vertices))
+                         for c in range(3)], 1)
+    return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-12)
+
+
+def blend_toward(points, target, weight, adjacency, degree, iterations):
+    """Iterations de p = w * cible + (1 - w) * moyenne des voisins, sur les sommets w < 1."""
+    import numpy as np
+    fixed = weight >= 0.999
+    out = points.copy()
+    out[fixed] = target[fixed]
+    idx = np.flatnonzero(~fixed)
+    rows = adjacency[idx]
+    w = weight[idx, None]
+    goal = target[idx]
+    for _ in range(iterations):
+        out[idx] = w * goal + (1 - w) * (rows @ out) / degree[idx, None]
+    return out
 
 
 def project_to_source(vertices, source_v, source_f, bvh, ratio):

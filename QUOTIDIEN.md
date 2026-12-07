@@ -7,14 +7,14 @@ est archivé dans `catalogue/idees-fantasy.txt`.
 `THEME_STYLE=noel`
 
 Procédure suivie chaque jour par la session automatique (tâche planifiée). Tout se passe dans le
-dépôt, sur la branche de travail. Durée : ~2 h 15, dont ~2 h de session GPU Kaggle (environ 14 h sur le quota de 30 h par semaine).
+dépôt, sur la branche de travail. Durée : ~2 h 40, dont ~2 h 10 de session GPU Kaggle (environ 14 h sur le quota de 30 h par semaine).
 `DATE` = date du jour (AAAA-MM-JJ). Les commandes longues se lancent en arrière-plan et se
 suivent avec `python stl_factory.py statut` (ou les journaux : `kaggle kernels logs -f <user>/stl-factory`).
 
 ## 0. Préparation de la session
 
 ```bash
-pip install -q kaggle trimesh fast-simplification manifold3d scipy pillow rtree
+pip install -q kaggle trimesh fast-simplification manifold3d scipy pillow rtree embreex matplotlib
 export PATH="$PWD/outils:$PATH" KAGGLE_USERNAME=yassineblhr   # outils/kaggle : CLI adaptée au proxy
 (cd outils/rendu && npm install --silent)
 kaggle kernels list --mine | head -3                         # vérifie l'accès
@@ -107,6 +107,12 @@ l'image de référence (laine, mèches de barbe, tissu, gravures) sont reportés
 la figurine, recalés sur sa forme. Vérifier dans `summary.json` (`details_image`) que l'alignement a
 réussi (`iou` ≥ 0,8, sinon `skipped`) : sans alignement, la figurine reste celle de TRELLIS.
 
+Volume plein (par défaut, depuis le 2026-12-07) : le remeshing de TRELLIS laissait une peau creuse
+de ~0,01 mm (berger : 88 mm³ de matière, rien d'imprimable). La peau est maintenant remplie (voxels
+de 0,05 mm, fentes de moins de 1,6 mm bouchées, surface recollée sur l'originale), ~2 min par
+figurine. Vérifier dans `summary.json` que `plein.ok` est vrai et que `plein.volume_mm3` se compte
+en milliers (berger 60 mm : ~7 500 mm³).
+
 Vérifier pour chaque figurine `repair_report.json` : statut `TOPOLOGY_AND_SAMPLED_DRIFT_PASS` et
 `base.ok = true`. Une figurine en échec n'est pas publiée (la signaler dans le compte rendu) ;
 une figurine abandonnée faute de mémoire en 1536 n'est pas refaite en 1024.
@@ -125,8 +131,11 @@ python outils/publier.py resultats/lot-DATE --date DATE --planches resultats/pla
 ```
 
 Crée le dataset privé `yassineblhr/figurines-DATE` (STL avec et sans socle, 4 rendus, fiche,
-image d'origine, planche) et ajoute les lignes à `catalogue/historique.csv`. Regarder au moins un
-rendu par figurine avant de conclure.
+image d'origine, planche, carte de fragilité) et ajoute les lignes à `catalogue/historique.csv`.
+Chaque STL passe le contrôle des parties fragiles (~2 min) : verdict solide / à surveiller / fragile
+dans la fiche et `index.json`, carte `<slug>__fragilite.png` (orange 0,5 à 0,8 mm, rouge moins de
+0,5 mm). Un STL creux n'est pas publié. Regarder au moins un rendu et la carte de fragilité par
+figurine avant de conclure, et citer les verdicts dans le compte rendu.
 
 ## 7. Historique dans Git
 

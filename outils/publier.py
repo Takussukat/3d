@@ -10,6 +10,11 @@ a plat, prefixes par le slug, dans un dataset `<user>/figurines-AAAA-MM-JJ`.
 
 Les descriptions de vente se placent dans <slug>.description.txt a cote du lot (optionnel) ;
 sinon la fiche garde une section a completer.
+
+Chaque STL passe le controle des parties fragiles (outils/epaisseur.py, ~2 min) : carte
+<slug>__fragilite.png, section Solidite de la fiche, verdict et zones dans index.json. Un STL
+creux (peau sans matiere, kernel d'avant le 2026-12-07) n'est pas publie, sauf --forcer.
+Necessite embreex et matplotlib.
 """
 import argparse
 import datetime
@@ -57,7 +62,7 @@ def render(stl, out_dir, size=1200):
     return sorted(out_dir.glob('rendu-*.png'))
 
 
-def fiche(slug, summary, stl, with_base, description):
+def fiche(slug, summary, stl, with_base, description, fragilite=None):
     import trimesh
     job = summary.get('job', {})
     mesh = trimesh.load_mesh(stl, process=True)
@@ -79,9 +84,15 @@ def fiche(slug, summary, stl, with_base, description):
         + (f' + socle rond de {diameter} mm)' if diameter else ', sans socle)'),
         f'- Emprise : {x:.1f} × {y:.1f} mm',
         f'- Maillage : {len(mesh.faces):,} triangles'.replace(',', ' ')
-        + f', étanche : {"oui" if mesh.is_watertight else "NON"}',
+        + f', étanche : {"oui" if mesh.is_watertight else "NON"}'
+        + f', volume de matière : {abs(mesh.volume) / 1000:.1f} cm³',
         f'- Type : {style}',
         '- Impression conseillée : résine, couche 0,05 mm ; supports à placer dans le slicer.',
+        '',
+        '## Solidité (contrôle des parties fragiles)',
+        '',
+        fragilite or '_Contrôle non fait._',
+        f'Carte : `{slug}__fragilite.png` (orange : 0,5 à 0,8 mm ; rouge : moins de 0,5 mm).' if fragilite else None,
         '',
         '## Fichiers',
         '',
@@ -106,7 +117,10 @@ def main():
     parser.add_argument('--planches', type=pathlib.Path, help='dossier resultats du lot de variantes')
     parser.add_argument('--user', required=True, help='utilisateur Kaggle')
     parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--forcer', action='store_true', help='publie aussi les STL creux (deconseille)')
     args = parser.parse_args()
+    sys.path.insert(0, str(HERE))
+    import epaisseur
 
     out = ROOT / 'build' / 'catalogue' / args.date
     shutil.rmtree(out, ignore_errors=True)
@@ -138,6 +152,16 @@ def main():
             origin = next(args.planches.rglob(f'{slug}/summary.json'), None)
             if origin:
                 summary.setdefault('job', {})['prompt'] = json.loads(origin.read_text())['job'].get('prompt')
+        # Controle des parties fragiles (outils/epaisseur.py) : carte, texte de la fiche, index.json.
+        rapport = epaisseur.analyse(main_stl)
+        if rapport['verdict'] == 'creux' and not args.forcer:
+            print(f'{slug} : STL creux (peau sans matiere), non publie. ' + epaisseur.resume(rapport),
+                  file=sys.stderr)
+            for leftover in out.glob(f'{slug}__*'):
+                leftover.unlink()
+            continue
+        epaisseur.carte(rapport, out / f'{slug}__fragilite.png', summary.get('job', {}).get('name') or slug)
+        fragilite = {k: v for k, v in rapport.items() if not k.startswith('_') and k != 'stl'}
         renders = out / f'_{slug}'
         renders.mkdir()
         for image in render(main_stl, renders):
@@ -145,12 +169,13 @@ def main():
         renders.rmdir()
         text = folder.parent / f'{slug}.description.txt'
         description = text.read_text(encoding='utf-8').strip() if text.is_file() else None
-        (out / f'{slug}__fiche.md').write_text(fiche(slug, summary, main_stl, with_base, description),
-                                               encoding='utf-8')
+        (out / f'{slug}__fiche.md').write_text(
+            fiche(slug, summary, main_stl, with_base, description, epaisseur.resume(rapport)), encoding='utf-8')
         published.append(dict(slug=slug, name=summary.get('job', {}).get('name'),
                               prompt=summary.get('job', {}).get('prompt'),
-                              seed=summary.get('job', {}).get('seed'), with_base=bool(with_base)))
-        print(f'{slug} : pret')
+                              seed=summary.get('job', {}).get('seed'), with_base=bool(with_base),
+                              fragilite=fragilite))
+        print(f"{slug} : pret (solidite : {rapport['verdict']})")
     if not published:
         sys.exit('Aucune figurine valide a publier')
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Controle des parties fragiles d'un STL : ouverture morphologique sur une grille de voxels.
-EXPERIMENTAL (2026-12-07) : pas encore integre a publier.py ; fausses alertes encore observees
-(colonnes verticales sur le berger santon) en cours de correction.
+Appele par publier.py pour chaque figurine. Un STL creux (peau sans matiere, kernel d'avant le
+remplissage du 2026-12-07) est signale tel quel : verdict "creux", rien a mesurer.
 
 Le maillage etanche est voxelise (~0,08 mm, rayons verticaux Embree) ; la matiere ou ne passe pas une
 boule de 0,8 mm de diametre est plus fine que 0,8 mm (une mesure par rayons voyait du "fin" au bord de
@@ -19,6 +19,8 @@ import pathlib
 
 TRES_FRAGILE, FRAGILE = 0.5, 0.8          # mm
 DEPASSEMENT = 0.4                         # mm : une partie fine plus courte n'est pas fragile
+CREUX = 0.03                              # volume < 3 % de l'enveloppe convexe : peau creuse
+FEUILLE = 0.2                             # mm : paroi plus fine que la grille, mesuree par rayons
 
 
 def voxeliser(mesh, pitch):
@@ -78,6 +80,16 @@ def analyse(stl, samples=60000, seed=0, max_cells=700):
     from scipy import ndimage
 
     mesh = trimesh.load_mesh(stl, process=True)
+    # Peau creuse (STL d'avant le remplissage du 2026-12-07) : quelques centiemes de mm de paroi,
+    # rien a mesurer, la figurine n'est pas imprimable telle quelle.
+    hull = float(mesh.convex_hull.volume)
+    if abs(float(mesh.volume)) < CREUX * hull:
+        points, _ = trimesh.sample.sample_surface(mesh, samples, seed=seed)
+        empty = np.zeros((0, 3))
+        return dict(stl=str(stl), pas_mm=None, volume_mm3=round(abs(float(mesh.volume)), 1),
+                    enveloppe_mm3=round(hull, 1), volume_fin_mm3=None, part_fine=None, verdict='creux',
+                    seuils_mm=dict(tres_fragile=TRES_FRAGILE, fragile=FRAGILE), zones=[],
+                    _points=points, _thin=empty, _thin_thickness=np.zeros(0))
     pitch = max(0.08, float(mesh.extents.max()) / max_cells)
     grid, low = voxeliser(mesh, pitch)
     # rayon de boule inscrite (centre du voxel -> paroi : la paroi passe a mi-chemin du voxel vide)
@@ -95,6 +107,7 @@ def analyse(stl, samples=60000, seed=0, max_cells=700):
     thin = grid & (depth > 0)
     labels, count = ndimage.label(thin, structure=np.ones((3, 3, 3)))
     zones, keep = [], np.zeros(count + 1, bool)
+    zone_thickness = np.zeros(count + 1, np.float32)              # couleur de la carte : niveau de la zone
     size = mesh.extents
     if count:
         index = np.arange(1, count + 1)
@@ -106,6 +119,7 @@ def analyse(stl, samples=60000, seed=0, max_cells=700):
             if d < DEPASSEMENT or volume < 0.05:                       # coin vif, grain isole
                 continue
             keep[lab] = True
+            zone_thickness[lab] = 2 * float(h)
             pos = (np.argwhere(labels == lab) + 0.5) * pitch + low
             centre = pos.mean(axis=0)
             rel = (centre - mesh.bounds[0]) / np.maximum(size, 1e-9)
@@ -124,13 +138,31 @@ def analyse(stl, samples=60000, seed=0, max_cells=700):
     very = sum(1 for z in zones if z['niveau'] == 'très fragile')
     verdict = ('solide' if not zones else
                'fragile' if very or thin_volume > 0.02 * total_volume else 'à surveiller')
-    points, _ = trimesh.sample.sample_surface(mesh, samples, seed=seed)
-    thin_points = (np.argwhere(thin_kept) + 0.5) * pitch + low
-    thin_half = inside[thin_kept]
+    points, fid = trimesh.sample.sample_surface(mesh, samples, seed=seed)
+    # Parois plus fines qu'un voxel (nappe ouverte restee seule) : invisibles sur la grille, on les
+    # mesure par un rayon tire vers l'interieur depuis la surface.
+    from trimesh.ray.ray_pyembree import RayMeshIntersector
+    normals = mesh.face_normals[fid]
+    start = points - normals * 1e-4
+    hit, ray, _ = RayMeshIntersector(mesh).intersects_location(start, -normals, multiple_hits=False)
+    wall = np.full(len(points), np.inf)
+    wall[ray] = np.linalg.norm(hit - start[ray], axis=1)
+    sheet = wall < FEUILLE
+    if sheet.mean() > 0.002:
+        zones.insert(0, dict(niveau='très fragile', epaisseur_max_mm=FEUILLE, longueur_mm=None,
+                             volume_mm3=None, surface_mm2=round(float(sheet.mean() * mesh.area), 1),
+                             centre_mm=[round(float(c), 1) for c in points[sheet].mean(0)],
+                             hauteur_mm=[round(float(points[sheet, 2].min()), 1), round(float(points[sheet, 2].max()), 1)],
+                             endroit='parois en feuille (' + _endroit((points[sheet].mean(0) - mesh.bounds[0])
+                                                                       / np.maximum(size, 1e-9)) + ')'))
+        verdict = 'creux' if sheet.mean() > 0.3 else 'fragile'      # peau creuse posee sur un socle
+    thin_points = np.r_[(np.argwhere(thin_kept) + 0.5) * pitch + low, points[sheet]]
+    thin_thickness = np.r_[zone_thickness[labels[thin_kept]], wall[sheet]]
     return dict(stl=str(stl), pas_mm=round(pitch, 3), volume_mm3=round(total_volume, 1),
                 volume_fin_mm3=round(thin_volume, 2), part_fine=round(thin_volume / max(total_volume, 1e-9), 4),
+                surface_feuille=round(float(sheet.mean()), 4),
                 verdict=verdict, seuils_mm=dict(tres_fragile=TRES_FRAGILE, fragile=FRAGILE), zones=zones,
-                _points=points, _thin=thin_points, _thin_thickness=2 * thin_half)
+                _points=points, _thin=thin_points, _thin_thickness=thin_thickness)
 
 
 def _endroit(rel):
@@ -166,13 +198,21 @@ def carte(rapport, png, titre=''):
 
 def resume(rapport, limite=4):
     """Texte francais pour la fiche produit."""
+    if rapport['verdict'] == 'creux':
+        detail = (f"{rapport['volume_mm3']:g} mm³ de matière pour une enveloppe de {rapport['enveloppe_mm3']:g} mm³"
+                  if rapport.get('enveloppe_mm3') else
+                  f"{rapport['surface_feuille'] * 100:.0f} % de la surface sans épaisseur")
+        return (f"STL creux : la figurine n'est qu'une peau de quelques centièmes de mm ({detail}). "
+                "Non imprimable en l'état : à régénérer avec le remplissage (kernel du 2026-12-07).")
     if rapport['verdict'] == 'solide':
         return ("Aucune partie de moins de 0,8 mm d'épaisseur détectée : la figurine est robuste à "
                 "l'impression.")
     lignes = []
     for z in rapport['zones'][:limite]:
+        taille = (f"{z['volume_mm3']:g} mm³" if z.get('volume_mm3') is not None
+                  else f"{z['surface_mm2']:g} mm² de surface")
         lignes.append(f"- {z['niveau']} {z['endroit']} (hauteur {z['hauteur_mm'][0]:g} à {z['hauteur_mm'][1]:g} mm) : "
-                      f"{z['epaisseur_max_mm']:g} mm d'épaisseur au plus, {z['volume_mm3']:g} mm³")
+                      f"{z['epaisseur_max_mm']:g} mm d'épaisseur au plus, {taille}")
     reste = len(rapport['zones']) - limite
     if reste > 0:
         lignes.append(f'- et {reste} petite(s) zone(s) de plus (voir la carte de fragilité)')
