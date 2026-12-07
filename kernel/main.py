@@ -34,6 +34,7 @@ DEFAULTS = dict(
     simplify_faces=None,         # plafond de triangles ; None = 3 M en 1024, 6 M en 1536
     project_back=0.9,            # recolle les sommets remailles sur la surface TRELLIS (0 = non)
     nettete=3.0,                 # traits nets : accentue rainures et aretes de la forme, lisse les facettes (0 = non)
+    details_image_mm=0.12,       # details fins de l'image de reference reportes sur la face visible (0 = non)
     relief_mm=0.0,               # > 0 : relief fin guide par la texture TRELLIS (amplitude max en mm)
     relief_gate=0.1,             # seuil doux du relief (0 = tout le grain, 0.3 = plaques lisses mais moins de detail)
     resolution=1024,             # 1024 ou 1536 (cascade 1536 : memes modeles, details plus fins)
@@ -532,6 +533,14 @@ def infer():
     if float(JOB['nettete']) > 0:                     # traits nets, au plus 0,06 mm
         record('nettete', vertices=len(mesh.vertices))
         sharpen_info = sharpen_geometry(mesh, float(JOB['nettete']), 0.06 * mesh.extents.max() / SIZE)
+    details_info = None
+    if float(JOB['details_image_mm']) > 0:            # laine, meches, gravures de l'image, face visible
+        record('details_image', vertices=len(mesh.vertices))
+        try:
+            details_info = transfer_image_details(
+                mesh, OUT / 'conditioning.png', float(JOB['details_image_mm']) * mesh.extents.max() / SIZE)
+        except Exception as error:                    # jamais bloquant : la forme TRELLIS reste intacte
+            details_info = dict(error=repr(error)[:300])
     if colors is not None:
         record('relief', vertices=len(mesh.vertices))
         relief_info = apply_relief(mesh, colors, float(JOB['relief_mm']) * mesh.extents.max() / SIZE,
@@ -545,7 +554,8 @@ def infer():
     mesh.export(RAW_STL)
     mesh.export(OUT / f'{SLUG}.glb')                 # en couleur si la texture a ete generee
     record('mesh_ready', vertices=len(mesh.vertices), faces=len(mesh.faces), raw=raw_stats,
-           max_faces=MAX_FACES, projection=projection, nettete=sharpen_info, relief=relief_info,
+           max_faces=MAX_FACES, projection=projection, nettete=sharpen_info, details_image=details_info,
+           relief=relief_info,
            watertight=bool(mesh.is_watertight), winding_consistent=bool(mesh.is_winding_consistent),
            bounds_mm=mesh.bounds.tolist(), elapsed_seconds=time.monotonic() - started,
            peak_cuda_allocated_gb=torch.cuda.max_memory_allocated() / 1024**3,
@@ -652,6 +662,170 @@ def sharpen_geometry(mesh, amount, limit, fine=10, coarse=60, normal_smoothing=4
     mesh.vertices = smooth_fine + normals * offset[:, None]
     return dict(amount=amount, limit=limit, fine=fine, coarse=coarse, gate=gate,
                 mean_abs=float(np.abs(offset).mean()), clipped=float((np.abs(offset) >= limit).mean()))
+
+
+def transfer_image_details(mesh, conditioning, amplitude, fine_px=1.0, coarse_px=2.0, gate=0.25, bright=0.4,
+                           min_iou=0.8):
+    """Details fins de l'image de reference reportes sur la face visible du maillage : laine, meches,
+    tissu, gravures que TRELLIS lisse. Modifie `mesh` sur place (sauf si l'alignement echoue).
+    1. Camera : on cherche le point de vue (lacet, tangage, perspective, recadrage) dont la silhouette
+       du maillage, recadree comme TRELLIS recadre l'image, recouvre le mieux le masque de
+       `conditioning.png` (IoU, grille puis Nelder-Mead).
+    2. Carte de details : luminance debruitee sur `fine_px` moins sa moyenne sur `coarse_px` pixels
+       (detail fin seulement : un leger decalage ne se voit pas), seuil doux `gate` ; le clair (bosses)
+       compte pour `bright` : les reflets d'une image brillante ne font pas de grain, les gravures
+       (sombres, en creux) restent entieres.
+    3. Recalage local : chaque zone de la carte est decalee (au plus ~10 px) pour que ses traits tombent
+       sur ceux de la forme (correlation avec la bande de detail du maillage vue par la camera).
+    4. Report : sommets visibles (tampon de profondeur), attenues aux angles rasants et la ou la forme
+       est deja tres sculptee (visage, mains : evite les traits dedoubles), pousses le long de normales
+       lissees d'au plus `amplitude` (unites du maillage)."""
+    import numpy as np
+    from PIL import Image
+    from scipy import ndimage, optimize
+    from scipy.sparse import coo_matrix, diags
+
+    rgb = np.asarray(Image.open(conditioning).convert('RGB'), dtype=np.float32) / 255
+    size = rgb.shape[0]
+    mask = ndimage.binary_fill_holes(ndimage.binary_closing(rgb.max(axis=2) > 6 / 255, iterations=2))
+    vertices = np.asarray(mesh.vertices, dtype=np.float64)
+    low, high = vertices.min(0), vertices.max(0)
+    center, extent = (low + high) / 2, float((high - low).max())
+    hull = np.asarray(mesh.convex_hull.vertices, dtype=np.float64)   # boite englobante exacte a l'ecran
+
+    def camera(yaw, pitch):
+        yaw, pitch = np.radians(yaw), np.radians(pitch)
+        back = np.array([np.sin(yaw) * np.cos(pitch), -np.cos(yaw) * np.cos(pitch), np.sin(pitch)])
+        right = np.cross(-back, [0, 0, 1.0])
+        right /= np.linalg.norm(right)
+        return back, right, np.cross(right, -back)
+
+    def project(points, params):
+        yaw, pitch, dist, scale, tx, ty = params
+        back, right, up = camera(yaw, pitch)
+        eye = center + back * dist * extent
+
+        def raw(p):
+            q = p - eye
+            z = -(q @ back)
+            return (q @ right) / z, -(q @ up) / z, z
+        a, b, z = raw(points)
+        ha, hb, _ = raw(hull)
+        span = max(ha.max() - ha.min(), hb.max() - hb.min())
+        col = ((a - (ha.min() + ha.max()) / 2) / span * scale + 0.5 + tx) * size
+        row = ((b - (hb.min() + hb.max()) / 2) / span * scale + 0.5 + ty) * size
+        return col, row, z
+
+    res = 256
+    target = np.asarray(Image.fromarray(mask.astype(np.uint8) * 255).resize((res, res), Image.BILINEAR)) > 127
+    rng = np.random.default_rng(0)
+    sample = vertices[rng.choice(len(vertices), min(300_000, len(vertices)), replace=False)]
+
+    def iou(params):
+        col, row, _ = project(sample, params)
+        grid = np.zeros((res, res), bool)
+        grid[np.clip((row / size * res).astype(int), 0, res - 1), np.clip((col / size * res).astype(int), 0, res - 1)] = True
+        sil = ndimage.binary_fill_holes(ndimage.binary_closing(grid, iterations=2))
+        return (sil & target).sum() / max((sil | target).sum(), 1)
+
+    best = max(((iou(p), p) for dist in (1.6, 2.2, 3.5, 8.0) for yaw in range(-45, 46, 5)
+                for pitch in range(-10, 31, 5) for p in [(yaw, pitch, dist, 1.0, 0.0, 0.0)]),
+               key=lambda item: item[0])
+    start = np.array(best[1], float)
+    fit = optimize.minimize(lambda p: -iou(p), start, method='Nelder-Mead',
+                            options=dict(xatol=0.05, fatol=1e-5, maxiter=400, initial_simplex=start + np.vstack(
+                                [np.zeros(6), np.diag([2.5, 2.5, 0.5, 0.02, 0.01, 0.01])])))
+    params, score = fit.x, float(-fit.fun)
+    info = dict(iou=round(score, 4), camera=[round(float(x), 3) for x in params])
+    if score < min_iou:
+        info['skipped'] = f'alignement insuffisant (IoU {score:.3f} < {min_iou})'
+        return info
+
+    edges = mesh.edges_unique
+    n = len(vertices)
+    adjacency = coo_matrix((np.ones(2 * len(edges), dtype=np.float32),
+                            (np.r_[edges[:, 0], edges[:, 1]], np.r_[edges[:, 1], edges[:, 0]])),
+                           shape=(n, n)).tocsr()
+    walk = diags(1.0 / np.maximum(np.asarray(adjacency.sum(axis=1)).ravel(), 1)) @ adjacency
+
+    def blur(values, passes):
+        for _ in range(passes):
+            values = 0.5 * values + 0.5 * (walk @ values)
+        return values
+
+    normals = blur(np.asarray(mesh.vertex_normals, dtype=np.float64), 4)
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
+    col, row, z = project(vertices, params)
+    ci, ri = np.clip(col.astype(int), 0, size - 1), np.clip(row.astype(int), 0, size - 1)
+    depth = np.full(size * size, np.inf)
+    np.minimum.at(depth, ri * size + ci, z)
+    depth = ndimage.minimum_filter(depth.reshape(size, size), size=3)
+    visible = z <= depth[ri, ci] + 0.004 * extent
+    back = camera(params[0], params[1])[0]
+    view = vertices - (center + back * params[2] * extent)
+    view /= np.linalg.norm(view, axis=1, keepdims=True)
+    facing = np.clip((-(normals * view).sum(1) - 0.15) / 0.35, 0, 1) * visible
+    fine = blur(vertices, 10)
+    band = ((fine - blur(fine, 50)) * normals).sum(1)              # detail de la forme (~0,1-0,5 mm)
+    energy = blur(np.abs(band), 20)
+    seen = facing > 0
+    e0, e1 = np.percentile(energy[seen], 50), np.percentile(energy[seen], 92)
+    weight = facing * np.clip((e1 - energy) / max(e1 - e0, 1e-12), 0, 1)
+
+    def masked_blur(x, m, sigma):
+        m = m.astype(np.float32)
+        return ndimage.gaussian_filter(x * m, sigma) / np.maximum(ndimage.gaussian_filter(m, sigma), 1e-6)
+
+    luminance = rgb @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    inner = ndimage.binary_erosion(mask, iterations=2)
+    fade = np.clip(ndimage.distance_transform_edt(inner) / 5, 0, 1)
+
+    def details(fine_px, coarse, soft):
+        d = (masked_blur(luminance, inner, fine_px) - masked_blur(luminance, inner, coarse)) * fade
+        d = np.clip(d / (float(np.percentile(np.abs(d[inner]), 99)) or 1.0), -1, 1)
+        return np.sign(d) * np.clip((np.abs(d) - soft) / (1 - soft), 0, 1) if soft else d
+
+    relief = details(fine_px, coarse_px, gate)
+    relief = np.where(relief > 0, bright * relief, relief)
+    # recalage local : la carte de l'image (bande moyenne) contre la bande de detail de la forme
+    acc, cnt = np.zeros(size * size), np.zeros(size * size)
+    np.add.at(acc, ri[seen] * size + ci[seen], band[seen])
+    np.add.at(cnt, ri[seen] * size + ci[seen], 1)
+    acc = ndimage.gaussian_filter(acc.reshape(size, size), 1.0)
+    cnt = ndimage.gaussian_filter(cnt.reshape(size, size), 1.0)
+    shape_map = acc / np.maximum(cnt, 1e-6)
+    image_map = details(1.0, 6.0, 0)
+    valid = (cnt > 0.2) & ndimage.binary_erosion(mask, iterations=3)
+    a = np.where(valid, image_map, 0) / (image_map[valid].std() + 1e-9)
+    b = np.where(valid, shape_map, 0) / (shape_map[valid].std() + 1e-9)
+    window = 41
+    bb = ndimage.uniform_filter(b * b, window)
+    best_ncc = np.full(a.shape, -np.inf)
+    dy, dx = np.zeros(a.shape), np.zeros(a.shape)
+    for sy in range(-10, 11, 2):
+        for sx in range(-10, 11, 2):
+            moved = ndimage.shift(a, (sy, sx), order=0, mode='constant')
+            ncc = ndimage.uniform_filter(moved * b, window) / (
+                np.sqrt(np.maximum(ndimage.uniform_filter(moved * moved, window) * bb, 0)) + 1e-9)
+            ncc -= 0.002 * (sy * sy + sx * sx)                          # a correlation egale : petit decalage
+            better = ncc > best_ncc
+            best_ncc[better], dy[better], dx[better] = ncc[better], sy, sx
+    confidence = np.clip((best_ncc - 0.25) / 0.75, 0, 1) * valid
+    total = ndimage.gaussian_filter(confidence, 12) + 1e-6
+    dy = ndimage.gaussian_filter(dy * confidence, 12) / total
+    dx = ndimage.gaussian_filter(dx * confidence, 12) / total
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    relief = ndimage.map_coordinates(relief, [yy - dy, xx - dx], order=1, mode='constant')
+    value = ndimage.map_coordinates(relief, [row - 0.5, col - 0.5], order=1, mode='constant')
+    offset = blur(amplitude * value * weight, 1)
+    mesh.vertices = vertices + normals * offset[:, None]
+    shift = np.hypot(dy, dx)[valid]
+    info.update(amplitude=amplitude, fine_px=fine_px, coarse_px=coarse_px, gate=gate, bright=bright,
+                visible=float(visible.mean()),
+                moved_fraction=float((np.abs(offset) > 0.05 * amplitude).mean()),
+                mean_abs=float(np.abs(offset).mean()), shift_px_mean=float(shift.mean()),
+                shift_px_p95=float(np.percentile(shift, 95)), match_confidence=float(confidence[valid].mean()))
+    return info
 
 
 def project_to_source(vertices, source_v, source_f, bvh, ratio):

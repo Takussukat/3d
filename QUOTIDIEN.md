@@ -96,6 +96,11 @@ Traits nets (par défaut, `--nettete 3`, depuis le 2026-12-07) : la forme elle-m
 (rainures, arêtes, bourrelets, au plus 0,06 mm) et ses facettes lissées, sans texture ni GPU en plus.
 Pas de `--relief` : le relief tiré de la texture recopiait ses taches (grain « rouillé »).
 
+Détails de l'image (par défaut, `--details-image 0.12`, depuis le 2026-12-07) : les détails fins de
+l'image de référence (laine, mèches de barbe, tissu, gravures) sont reportés sur la face visible de
+la figurine, recalés sur sa forme. Vérifier dans `summary.json` (`details_image`) que l'alignement a
+réussi (`iou` ≥ 0,8, sinon `skipped`) : sans alignement, la figurine reste celle de TRELLIS.
+
 Vérifier pour chaque figurine `repair_report.json` : statut `TOPOLOGY_AND_SAMPLED_DRIFT_PASS` et
 `base.ok = true`. Une figurine en échec n'est pas publiée (la signaler dans le compte rendu) ;
 une figurine abandonnée faute de mémoire en 1536 n'est pas refaite en 1024.

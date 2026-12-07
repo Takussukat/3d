@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const here = path.dirname(fileURLToPath(import.meta.url));
-const [stlPath, outDir, sizeArg] = process.argv.slice(2);
+const [stlPath, outDir, sizeArg, viewsArg] = process.argv.slice(2);   // viewsArg : {"nom": [azimut, elevation]}
 if (!stlPath || !outDir) {
   console.error('Usage : node rendu.mjs <modele.stl> <dossier> [taille_px]');
   process.exit(2);
@@ -98,7 +98,8 @@ try {
   tab.on('pageerror', (e) => console.error('Erreur page :', e.message));
   await tab.goto(`http://127.0.0.1:${server.address().port}/`);
   await tab.waitForFunction('window.ready === true', null, { timeout: 300000 });
-  const views = { 'rendu-face': [0, 8], 'rendu-3-4': [35, 15], 'rendu-profil': [90, 8], 'rendu-dos': [180, 8] };
+  const views = viewsArg ? JSON.parse(viewsArg)
+    : { 'rendu-face': [0, 8], 'rendu-3-4': [35, 15], 'rendu-profil': [90, 8], 'rendu-dos': [180, 8] };
   for (const [name, [az, el]] of Object.entries(views)) {
     await tab.evaluate(([a, e]) => window.renderView(a, e), [az, el]);
     await tab.locator('canvas').screenshot({ path: path.join(outDir, `${name}.png`) });

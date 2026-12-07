@@ -10,6 +10,8 @@ Répondre en français.
   - `infer` : TRELLIS.2-4B, révision `75fbf018…`, cascade 512→1024, encodeur DINOv3 officiel
     lu depuis un dataset Kaggle privé (taille vérifiée), remeshing CuMesh patché par blocs (`patched_source`)
     puis traits nets (`sharpen_geometry`, `nettete` = 3 : masque flou sur la forme, sans texture)
+    puis détails de l'image (`transfer_image_details`, 0,12 mm : caméra retrouvée par la silhouette de
+    `conditioning.png`, détails fins de l'image recalés et reportés sur la face visible)
   - `repair` (CPU) : retrait des fragments, puis `make_manifold` sépare de 2 µm les nappes qui se touchent
     (arêtes à 4 faces du dual contouring), puis contrôle de dérive (p95 ≤ 0,3 % de la taille) → `*-repaired-*.stl`.
     Les passes CuMesh doublaient les arêtes non-manifold : ne pas les remettre sans test.
