@@ -86,11 +86,15 @@ Si aucune variante n'est correcte, écarter la figurine du jour (3 au lieu de 4,
 ## 4. 3D, réparation, socle (~1 h 30)
 
 ```bash
-python stl_factory.py lot build/jour/3d.json --name lot-DATE --finesse 1536 --style noel
+python stl_factory.py lot build/jour/3d.json --name lot-DATE --finesse 1536 --style noel --relief 0.05
 ```
 
 Finesse 1536 : barbes, gravures et textures nettement plus fines qu'en 1024 (comparaison du
 2026-11-24), ~17 min par figurine, 7,9 Go de GPU.
+
+Relief 0,05 mm (depuis le 2026-12-07) : la texture TRELLIS sculpte gravures, filigranes et joints
+(+6 min de GPU par figurine) ; version adoucie (seuil `relief_gate` 0,25) qui laisse lisses les
+surfaces lisses. Le `.glb` de chaque figurine sort en couleur.
 
 Vérifier pour chaque figurine `repair_report.json` : statut `TOPOLOGY_AND_SAMPLED_DRIFT_PASS` et
 `base.ok = true`. Une figurine en échec n'est pas publiée (la signaler dans le compte rendu) ;

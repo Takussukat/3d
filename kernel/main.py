@@ -34,6 +34,7 @@ DEFAULTS = dict(
     simplify_faces=None,         # plafond de triangles ; None = 3 M en 1024, 6 M en 1536
     project_back=0.9,            # recolle les sommets remailles sur la surface TRELLIS (0 = non)
     relief_mm=0.0,               # > 0 : relief fin guide par la texture TRELLIS (amplitude max en mm)
+    relief_gate=0.25,            # seuil doux du relief (0 = brut, avec le grain sur les surfaces lisses)
     resolution=1024,             # 1024 ou 1536 (cascade 1536 : memes modeles, details plus fins)
     stop_after=None,             # 'image' : s'arrete apres reference.png (test SDXL)
     style='objet',               # 'objet' ou 'miniature' (voir STYLES)
@@ -315,7 +316,8 @@ def run_job():
     # Une forme massive (ourson polaire, chalet du 2026-12-06) peut saturer les 16 Go du T4 en 1536 ou
     # ramper pendant des heures avant d'echouer. Choix du 2026-12-07 : pas de repli en 1024, la figurine
     # est abandonnee (le lot continue) ; limite de 45 min pour ne pas bruler le quota GPU.
-    run([python, '-u', me], env=dict(env, STL_STAGE='infer'), timeout=2700 if RESOLUTION == 1536 else 10800)
+    limit = (3600 if float(JOB['relief_mm']) > 0 else 2700) if RESOLUTION == 1536 else 10800
+    run([python, '-u', me], env=dict(env, STL_STAGE='infer'), timeout=limit)
     try:
         run([python, '-u', me], env=dict(env, STL_STAGE='repair'), timeout=3600)
     except subprocess.SubprocessError as exc:
@@ -527,7 +529,8 @@ def infer():
     mesh = trimesh.Trimesh(v.cpu().numpy(), f.cpu().numpy(), process=False)
     if colors is not None:
         record('relief', vertices=len(mesh.vertices))
-        relief_info = apply_relief(mesh, colors, float(JOB['relief_mm']) * mesh.extents.max() / SIZE)
+        relief_info = apply_relief(mesh, colors, float(JOB['relief_mm']) * mesh.extents.max() / SIZE,
+                                   gate=float(JOB['relief_gate']))
         mesh.visual.vertex_colors = np.c_[np.clip(colors[:, :3] * 255, 0, 255), np.full(len(colors), 255)].astype(np.uint8)
     # TRELLIS.2 sort deja en Z vers le haut (verifie sur un rendu : pieds en bas). Plus grande
     # dimension = SIZE mm, objet centre en X/Y et pose sur le plateau (Z min = 0).
@@ -564,10 +567,13 @@ def sample_texture(vertices, texture):
     return out
 
 
-def apply_relief(mesh, colors, amplitude, smoothing=40):
+def apply_relief(mesh, colors, amplitude, smoothing=40, denoise=2, gate=0.25):
     """Relief fin guide par la texture : la luminosite moins sa moyenne locale (passe-haut sur le
     maillage) pousse chaque sommet le long de sa normale, au plus de `amplitude` (unites TRELLIS).
-    Sombre = creux (rainures, rayures, joints), clair = bosse. Modifie `mesh` sur place."""
+    Sombre = creux (rainures, rayures, joints), clair = bosse. Modifie `mesh` sur place.
+    Version adoucie : le detail est lisse sur `denoise` voisinages (bruit de texture) et un seuil doux
+    `gate` (fraction du detail fort) annule les petites variations : les surfaces lisses restent lisses,
+    seuls gravures, mailles et joints marques sont sculptes (le grain du paladin du 2026-11-26)."""
     import numpy as np
     from scipy.sparse import coo_matrix, diags
     luminance = colors[:, :3] @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
@@ -582,10 +588,16 @@ def apply_relief(mesh, colors, amplitude, smoothing=40):
     for _ in range(smoothing):                        # moyenne locale (~ quelques dixiemes de mm)
         smooth = 0.5 * smooth + 0.5 * (walk @ smooth)
     detail = luminance - smooth
+    for _ in range(denoise):                          # retire le bruit pixel de la texture
+        detail = 0.5 * detail + 0.5 * (walk @ detail)
     scale = float(np.percentile(np.abs(detail), 98)) or 1.0
-    offset = np.clip(detail / scale, -1, 1) * amplitude
+    strength = np.clip(detail / scale, -1, 1)
+    if gate > 0:                                      # seuil doux : petites variations -> 0
+        strength = np.sign(strength) * np.clip((np.abs(strength) - gate) / (1 - gate), 0, 1)
+    offset = strength * amplitude
     mesh.vertices = mesh.vertices + mesh.vertex_normals * offset[:, None]
-    return dict(amplitude=amplitude, smoothing=smoothing,
+    return dict(amplitude=amplitude, smoothing=smoothing, denoise=denoise, gate=gate,
+                moved_fraction=float((offset != 0).mean()),
                 mean_abs=float(np.abs(offset).mean()), p98_detail=scale)
 
 
