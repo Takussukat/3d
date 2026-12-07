@@ -33,6 +33,7 @@ DEFAULTS = dict(
     guidance=7.0,
     simplify_faces=None,         # plafond de triangles ; None = 3 M en 1024, 6 M en 1536
     project_back=0.9,            # recolle les sommets remailles sur la surface TRELLIS (0 = non)
+    nettete=3.0,                 # traits nets : accentue rainures et aretes de la forme, lisse les facettes (0 = non)
     relief_mm=0.0,               # > 0 : relief fin guide par la texture TRELLIS (amplitude max en mm)
     relief_gate=0.1,             # seuil doux du relief (0 = tout le grain, 0.3 = plaques lisses mais moins de detail)
     resolution=1024,             # 1024 ou 1536 (cascade 1536 : memes modeles, details plus fins)
@@ -527,6 +528,10 @@ def infer():
     if texture is not None:
         colors = sample_texture(v, texture)
     mesh = trimesh.Trimesh(v.cpu().numpy(), f.cpu().numpy(), process=False)
+    sharpen_info = None
+    if float(JOB['nettete']) > 0:                     # traits nets, au plus 0,06 mm
+        record('nettete', vertices=len(mesh.vertices))
+        sharpen_info = sharpen_geometry(mesh, float(JOB['nettete']), 0.06 * mesh.extents.max() / SIZE)
     if colors is not None:
         record('relief', vertices=len(mesh.vertices))
         relief_info = apply_relief(mesh, colors, float(JOB['relief_mm']) * mesh.extents.max() / SIZE,
@@ -540,7 +545,7 @@ def infer():
     mesh.export(RAW_STL)
     mesh.export(OUT / f'{SLUG}.glb')                 # en couleur si la texture a ete generee
     record('mesh_ready', vertices=len(mesh.vertices), faces=len(mesh.faces), raw=raw_stats,
-           max_faces=MAX_FACES, projection=projection, relief=relief_info,
+           max_faces=MAX_FACES, projection=projection, nettete=sharpen_info, relief=relief_info,
            watertight=bool(mesh.is_watertight), winding_consistent=bool(mesh.is_winding_consistent),
            bounds_mm=mesh.bounds.tolist(), elapsed_seconds=time.monotonic() - started,
            peak_cuda_allocated_gb=torch.cuda.max_memory_allocated() / 1024**3,
@@ -608,6 +613,45 @@ def apply_relief(mesh, colors, amplitude, smoothing=40, denoise=1, gate=0.1, sof
     return dict(amplitude=amplitude, smoothing=smoothing, denoise=denoise, gate=gate, soften=soften,
                 normal_smoothing=normal_smoothing, sharpen=sharpen, moved_fraction=float((np.abs(offset) > 1e-6 * amplitude).mean()),
                 mean_abs=float(np.abs(offset).mean()), p98_detail=scale)
+
+
+def sharpen_geometry(mesh, amount, limit, fine=10, coarse=60, normal_smoothing=4, gate=0.25):
+    """Traits plus nets sans texture : masque flou sur la forme elle-meme. La difference entre la
+    surface a peine lissee (`fine` passes, retire les facettes) et la surface lissee sur ~0,2 mm
+    (`coarse` passes) est positive sur les aretes et les bourrelets, negative dans les rainures et les
+    gravures ; on l'amplifie (`amount`, 1 = doubler la profondeur des traits), au plus de `limit`
+    (unites du maillage), le long de normales lissees. Les grandes formes ne bougent pas : on retire
+    la moyenne locale du signal (un bras ne gonfle pas). Modifie `mesh` sur place."""
+    import numpy as np
+    from scipy.sparse import coo_matrix, diags
+    edges = mesh.edges_unique
+    n = len(mesh.vertices)
+    adjacency = coo_matrix((np.ones(2 * len(edges), dtype=np.float32),
+                            (np.r_[edges[:, 0], edges[:, 1]], np.r_[edges[:, 1], edges[:, 0]])),
+                           shape=(n, n)).tocsr()
+    walk = diags(1.0 / np.maximum(np.asarray(adjacency.sum(axis=1)).ravel(), 1)) @ adjacency
+
+    def blur(values, passes):
+        for _ in range(passes):
+            values = 0.5 * values + 0.5 * (walk @ values)
+        return values
+
+    vertices = np.asarray(mesh.vertices, dtype=np.float64)
+    normals = blur(np.asarray(mesh.vertex_normals, dtype=np.float64), normal_smoothing)
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
+    smooth_fine = blur(vertices, fine)
+    smooth_coarse = blur(smooth_fine, coarse - fine)
+    detail = np.einsum('ij,ij->i', smooth_fine - smooth_coarse, normals)
+    detail -= blur(detail, coarse)                    # pas de gonflement des formes arrondies
+    # seuil doux : les stries en escalier des voxels TRELLIS (quelques microns) ne sont pas amplifiees,
+    # seuls les vrais traits (rainures, aretes, bourrelets) le sont
+    threshold = gate * limit
+    detail = np.sign(detail) * np.maximum(np.abs(detail) - threshold, 0)
+    offset = np.clip(amount * detail, -limit, limit)
+    # la surface de depart est la version a peine lissee : facettes du remaillage effacees
+    mesh.vertices = smooth_fine + normals * offset[:, None]
+    return dict(amount=amount, limit=limit, fine=fine, coarse=coarse, gate=gate,
+                mean_abs=float(np.abs(offset).mean()), clipped=float((np.abs(offset) >= limit).mean()))
 
 
 def project_to_source(vertices, source_v, source_f, bvh, ratio):
