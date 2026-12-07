@@ -4,6 +4,9 @@
 # 45-50 mm (animal, petit objet), 70-80 mm (sapin, maison). Socle : 40 mm, 50 mm pour les grandes.
 # Jamais de personnage protege : pas de Rudolph, Frosty, Grinch, ni de personnage de film ou de marque.
 # Ancien theme (fantasy JDR) : catalogue/idees-fantasy.txt.
+# FORMES ELANCEES SEULEMENT (2026-12-07) : en finesse 1536, les sujets massifs et compacts (maison,
+# chalet, animal assis tout rond, pile de cadeaux, tasse, lanterne...) saturent la memoire du GPU T4 et
+# sont abandonnes. Preferer des personnages ou animaux debout, membres visibles, du vide autour du corps.
 personnage | jolly santa claus carrying a big sack of presents over his shoulder
 personnage | santa claus sitting in an armchair reading a long list
 personnage | santa claus waving, hands on round belly, laughing
@@ -28,24 +31,20 @@ creche | nativity donkey lying down
 creche | nativity ox lying down
 animal | reindeer with large antlers and a bell collar, standing
 animal | reindeer pulling a small harness, one hoof raised
-animal | polar bear cub wearing a scarf
 animal | penguin in a knitted hat holding a small present
-animal | winter fox curled up with a fluffy tail
 animal | snowy owl perched on a pine branch
-animal | puppy sitting in a gift box with a bow
-animal | cat sleeping on a christmas pillow
 decoration | snowman with top hat, scarf and carrot nose
-decoration | snowman family of two hugging
-decoration | small decorated christmas tree with ornaments and a star
-decoration | gingerbread house with candy roof and icing details
-decoration | christmas village cottage with snow on the roof and a chimney
-decoration | church with a bell tower, christmas village style
-decoration | christmas candle holder shaped like a pine cone
-decoration | advent wreath with four candles and pine cones
-objet | santa sleigh full of presents
-objet | stack of wrapped christmas presents with ribbons
 objet | wooden rocking horse toy with a bow
-objet | old-fashioned teddy bear holding a candy cane
-objet | christmas stocking stuffed with toys
-objet | christmas lantern with a candle inside
-objet | hot chocolate mug with marshmallows and a candy cane
+personnage | ice skater in a winter coat and muff, one leg raised, gliding
+personnage | saint nicholas as a bishop with a mitre and a tall crozier, long robe
+personnage | elf on skis holding ski poles, scarf flying, standing pose
+personnage | lamplighter in a top hat holding a long pole, victorian winter coat
+personnage | santa claus climbing a short wooden ladder with a present
+creche | young shepherd boy playing a wooden flute, standing
+creche | wise man holding up a golden chalice, long robes and crown
+creche | angel gabriel standing with open wings and a trumpet
+animal | reindeer leaping with all legs stretched, antlers back
+animal | stag deer standing proudly with large antlers
+animal | arctic hare standing on hind legs, long ears
+objet | wooden toy soldier marching with a rifle on shoulder
+objet | nutcracker king with crown and scepter, standing tall

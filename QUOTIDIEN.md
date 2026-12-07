@@ -40,6 +40,10 @@ compte rendu et s'arrêter.
   crèche, animal, décoration, objet). Si la liste s'épuise, inventer des concepts du même thème et
   les ajouter à `idees.txt`. Jamais de personnage protégé (Rudolph, Frosty, Grinch, personnages de
   films ou de marques, Warhammer, Pokémon…).
+- **Formes élancées seulement** (finesse 1536 sur T4) : personnages ou animaux debout, membres
+  visibles, du vide autour du corps. Jamais de sujet massif et compact (maison, chalet, animal assis
+  tout rond, pile de cadeaux, tasse, lanterne) : il sature la mémoire GPU et est abandonné au bout de
+  45 min (ourson polaire et chalet du 2026-12-06).
 - Pour chacun, un prompt anglais de 30 mots maximum : le sujet, sa pose, ses accessoires.
   Pas de mots de style (le style `THEME_STYLE` les ajoute). Préférer objets tenus près du corps,
   formes épaisses, pas de fumée, neige qui tombe, guirlandes lumineuses ni mèches fines.
@@ -66,7 +70,8 @@ Résultat : `resultats/planches-DATE/<slug>/planche.png` et `variantes/graine-*.
 
 Regarder chaque `planche.png`. Critères, dans l'ordre :
 1. une seule figurine, entière (pieds et tête visibles), de face ou de trois-quarts ;
-2. silhouette lisible, membres et armes épais, peu d'éléments fins détachés ;
+2. silhouette lisible et **élancée** (bras et jambes détachés du corps, pas un bloc compact),
+   membres et accessoires assez épais, peu d'éléments fins détachés ;
 3. anatomie correcte (mains, nombre de membres), arme cohérente ;
 4. fond uni sans décor ; à qualité égale, préférer une variante sans socle généré
    (SDXL en dessine souvent un malgré le négatif ; il se retrouve alors sur notre socle rond).
@@ -88,7 +93,8 @@ Finesse 1536 : barbes, gravures et textures nettement plus fines qu'en 1024 (com
 2026-11-24), ~17 min par figurine, 7,9 Go de GPU.
 
 Vérifier pour chaque figurine `repair_report.json` : statut `TOPOLOGY_AND_SAMPLED_DRIFT_PASS` et
-`base.ok = true`. Une figurine en échec n'est pas publiée (la signaler dans le compte rendu).
+`base.ok = true`. Une figurine en échec n'est pas publiée (la signaler dans le compte rendu) ;
+une figurine abandonnée faute de mémoire en 1536 n'est pas refaite en 1024.
 
 ## 5. Descriptions de vente
 
