@@ -9,9 +9,11 @@ Répondre en français.
   - `image` : SDXL + VAE fp16-fix → `reference.png` (mode texte uniquement)
   - `infer` : TRELLIS.2-4B, révision `75fbf018…`, cascade 512→1024, encodeur DINOv3 officiel
     lu depuis un dataset Kaggle privé (taille vérifiée), remeshing CuMesh patché par blocs (`patched_source`)
-    puis traits nets (`sharpen_geometry`, `nettete` = 3 : masque flou sur la forme, sans texture)
+    puis débruitage qui garde les arêtes (`denoise_mesh` : filtrage bilatéral des normales), traits nets
+    (`sharpen_geometry`, `nettete` = 3 : masque flou sur la forme, adouci le long de la surface)
     puis détails de l'image (`transfer_image_details`, 0,12 mm : caméra retrouvée par la silhouette de
     `conditioning.png`, détails fins de l'image recalés et reportés sur la face visible)
+    puis finition légère (`denoise_mesh`) et allègement CuMesh à 2,5 M de triangles (`faces_finales`)
   - `repair` (CPU) : retrait des fragments, puis `make_manifold` sépare de 2 µm les nappes qui se touchent
     (arêtes à 4 faces du dual contouring), puis contrôle de dérive (p95 ≤ 0,3 % de la taille) → `*-repaired-*.stl`.
     Les passes CuMesh doublaient les arêtes non-manifold : ne pas les remettre sans test.

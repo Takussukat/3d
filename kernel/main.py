@@ -35,6 +35,8 @@ DEFAULTS = dict(
     project_back=0.9,            # recolle les sommets remailles sur la surface TRELLIS (0 = non)
     nettete=3.0,                 # traits nets : accentue rainures et aretes de la forme, lisse les facettes (0 = non)
     details_image_mm=0.12,       # details fins de l'image de reference reportes sur la face visible (0 = non)
+    debruitage=True,             # debruitage qui garde les aretes : grain, dents de scie, peau d'orange
+    faces_finales=2_500_000,     # STL allege pour la vente (~125 Mo au lieu de ~290) ; 0 = tout garder
     relief_mm=0.0,               # > 0 : relief fin guide par la texture TRELLIS (amplitude max en mm)
     relief_gate=0.1,             # seuil doux du relief (0 = tout le grain, 0.3 = plaques lisses mais moins de detail)
     resolution=1024,             # 1024 ou 1536 (cascade 1536 : memes modeles, details plus fins)
@@ -529,6 +531,10 @@ def infer():
     if texture is not None:
         colors = sample_texture(v, texture)
     mesh = trimesh.Trimesh(v.cpu().numpy(), f.cpu().numpy(), process=False)
+    denoise_info = []
+    if JOB['debruitage']:                             # d'abord : escaliers de voxels et grain de TRELLIS
+        record('debruitage', vertices=len(mesh.vertices))
+        denoise_info.append(denoise_mesh(mesh, sigma=0.35))
     sharpen_info = None
     if float(JOB['nettete']) > 0:                     # traits nets, au plus 0,06 mm
         record('nettete', vertices=len(mesh.vertices))
@@ -541,11 +547,34 @@ def infer():
                 mesh, OUT / 'conditioning.png', float(JOB['details_image_mm']) * mesh.extents.max() / SIZE)
         except Exception as error:                    # jamais bloquant : la forme TRELLIS reste intacte
             details_info = dict(error=repr(error)[:300])
+    if JOB['debruitage']:                             # finition legere : grain des details reportes
+        denoise_info.append(denoise_mesh(mesh, sigma=0.3, normal_iterations=8, vertex_iterations=10))
     if colors is not None:
         record('relief', vertices=len(mesh.vertices))
         relief_info = apply_relief(mesh, colors, float(JOB['relief_mm']) * mesh.extents.max() / SIZE,
                                    gate=float(JOB['relief_gate']))
         mesh.visual.vertex_colors = np.c_[np.clip(colors[:, :3] * 255, 0, 255), np.full(len(colors), 255)].astype(np.uint8)
+    final_info = None
+    target = int(JOB['faces_finales'] or 0)
+    if target and len(mesh.faces) > target:           # fichier de vente plus leger, sans perte visible
+        record('allegement', faces=len(mesh.faces), target=target)
+        try:
+            gpu_mesh = cumesh.CuMesh()
+            gpu_mesh.init(torch.as_tensor(np.asarray(mesh.vertices), device='cuda', dtype=torch.float32).contiguous(),
+                          torch.as_tensor(np.asarray(mesh.faces), device='cuda', dtype=torch.int32).contiguous())
+            gpu_mesh.simplify(target, verbose=True)
+            v, f = gpu_mesh.read()
+            del gpu_mesh
+            lighter = trimesh.Trimesh(v.cpu().numpy(), f.cpu().numpy(), process=False)
+            if colors is not None:                    # couleurs du .glb : sommet le plus proche
+                from scipy.spatial import cKDTree
+                nearest = cKDTree(mesh.vertices).query(lighter.vertices)[1]
+                lighter.visual.vertex_colors = np.asarray(mesh.visual.vertex_colors)[nearest]
+            final_info = dict(before=len(mesh.faces), after=len(lighter.faces))
+            mesh = lighter
+        except Exception as error:                    # jamais bloquant : on garde tous les triangles
+            final_info = dict(error=repr(error)[:300])
+        torch.cuda.empty_cache()
     # TRELLIS.2 sort deja en Z vers le haut (verifie sur un rendu : pieds en bas). Plus grande
     # dimension = SIZE mm, objet centre en X/Y et pose sur le plateau (Z min = 0).
     mesh.apply_scale(SIZE / float(mesh.extents.max()))
@@ -554,8 +583,8 @@ def infer():
     mesh.export(RAW_STL)
     mesh.export(OUT / f'{SLUG}.glb')                 # en couleur si la texture a ete generee
     record('mesh_ready', vertices=len(mesh.vertices), faces=len(mesh.faces), raw=raw_stats,
-           max_faces=MAX_FACES, projection=projection, nettete=sharpen_info, details_image=details_info,
-           relief=relief_info,
+           max_faces=MAX_FACES, projection=projection, debruitage=denoise_info, nettete=sharpen_info,
+           details_image=details_info, relief=relief_info, allegement=final_info,
            watertight=bool(mesh.is_watertight), winding_consistent=bool(mesh.is_winding_consistent),
            bounds_mm=mesh.bounds.tolist(), elapsed_seconds=time.monotonic() - started,
            peak_cuda_allocated_gb=torch.cuda.max_memory_allocated() / 1024**3,
@@ -625,7 +654,7 @@ def apply_relief(mesh, colors, amplitude, smoothing=40, denoise=1, gate=0.1, sof
                 mean_abs=float(np.abs(offset).mean()), p98_detail=scale)
 
 
-def sharpen_geometry(mesh, amount, limit, fine=10, coarse=60, normal_smoothing=4, gate=0.25):
+def sharpen_geometry(mesh, amount, limit, fine=10, coarse=60, normal_smoothing=4, gate=0.25, soften=3):
     """Traits plus nets sans texture : masque flou sur la forme elle-meme. La difference entre la
     surface a peine lissee (`fine` passes, retire les facettes) et la surface lissee sur ~0,2 mm
     (`coarse` passes) est positive sur les aretes et les bourrelets, negative dans les rainures et les
@@ -658,9 +687,12 @@ def sharpen_geometry(mesh, amount, limit, fine=10, coarse=60, normal_smoothing=4
     threshold = gate * limit
     detail = np.sign(detail) * np.maximum(np.abs(detail) - threshold, 0)
     offset = np.clip(amount * detail, -limit, limit)
+    # adouci le long de la surface : sans cela, l'irregularite du maillage le long d'une arete donne
+    # des bosses alternees (aretes "en dents de scie")
+    offset = blur(offset, soften)
     # la surface de depart est la version a peine lissee : facettes du remaillage effacees
     mesh.vertices = smooth_fine + normals * offset[:, None]
-    return dict(amount=amount, limit=limit, fine=fine, coarse=coarse, gate=gate,
+    return dict(amount=amount, limit=limit, fine=fine, coarse=coarse, gate=gate, soften=soften,
                 mean_abs=float(np.abs(offset).mean()), clipped=float((np.abs(offset) >= limit).mean()))
 
 
@@ -826,6 +858,45 @@ def transfer_image_details(mesh, conditioning, amplitude, fine_px=1.0, coarse_px
                 mean_abs=float(np.abs(offset).mean()), shift_px_mean=float(shift.mean()),
                 shift_px_p95=float(np.percentile(shift, 95)), match_confidence=float(confidence[valid].mean()))
     return info
+
+
+def denoise_mesh(mesh, sigma=0.35, normal_iterations=15, vertex_iterations=15):
+    """Debruitage qui garde les aretes (filtrage bilateral des normales, Zheng et al. 2011, puis
+    replacement des sommets, Sun et al. 2007). Chaque normale de face devient la moyenne de ses voisines
+    ponderee par leur ressemblance (ecart de normales, `sigma`) : le grain, la peau d'orange et les dents
+    de scie le long des aretes disparaissent, les plis et aretes vifs (plus de ~45 degres) restent nets.
+    Puis les sommets sont deplaces pour suivre ces normales lissees. Modifie `mesh` sur place."""
+    import numpy as np
+    faces = np.asarray(mesh.faces)
+    vertices = np.asarray(mesh.vertices, dtype=np.float64).copy()
+    count_f = len(faces)
+    pairs = np.asarray(mesh.face_adjacency)
+    a, b = pairs[:, 0], pairs[:, 1]
+    area = np.asarray(mesh.area_faces, dtype=np.float64)
+    normals = np.asarray(mesh.face_normals, dtype=np.float64).copy()
+    for _ in range(normal_iterations):
+        weight = np.exp(-((normals[a] - normals[b]) ** 2).sum(1) / (2 * sigma * sigma))
+        wa, wb = weight * area[b], weight * area[a]
+        acc = normals * area[:, None]
+        for k in range(3):
+            acc[:, k] += np.bincount(a, wa * normals[b, k], minlength=count_f)
+            acc[:, k] += np.bincount(b, wb * normals[a, k], minlength=count_f)
+        normals = acc / np.maximum(np.linalg.norm(acc, axis=1, keepdims=True), 1e-12)
+    start = vertices.copy()
+    corners = np.bincount(faces.ravel(), minlength=len(vertices)).astype(np.float64)
+    for _ in range(vertex_iterations):
+        centroids = vertices[faces].mean(axis=1)
+        move = np.zeros_like(vertices)
+        for j in range(3):
+            index = faces[:, j]
+            push = normals * ((centroids - vertices[index]) * normals).sum(1, keepdims=True)
+            for k in range(3):
+                move[:, k] += np.bincount(index, push[:, k], minlength=len(vertices))
+        vertices += move / np.maximum(corners, 1)[:, None]
+    shift = np.linalg.norm(vertices - start, axis=1)
+    mesh.vertices = vertices
+    return dict(sigma=sigma, normal_iterations=normal_iterations, vertex_iterations=vertex_iterations,
+                mean_shift=float(shift.mean()), p99_shift=float(np.percentile(shift, 99)), max_shift=float(shift.max()))
 
 
 def project_to_source(vertices, source_v, source_f, bvh, ratio):

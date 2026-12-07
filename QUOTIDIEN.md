@@ -7,7 +7,7 @@ est archivé dans `catalogue/idees-fantasy.txt`.
 `THEME_STYLE=noel`
 
 Procédure suivie chaque jour par la session automatique (tâche planifiée). Tout se passe dans le
-dépôt, sur la branche de travail. Durée : ~2 h, dont ~1 h 45 de GPU Kaggle (environ 12 h sur le quota de 30 h par semaine).
+dépôt, sur la branche de travail. Durée : ~2 h 15, dont ~2 h de session GPU Kaggle (environ 14 h sur le quota de 30 h par semaine).
 `DATE` = date du jour (AAAA-MM-JJ). Les commandes longues se lancent en arrière-plan et se
 suivent avec `python stl_factory.py statut` (ou les journaux : `kaggle kernels logs -f <user>/stl-factory`).
 
@@ -95,6 +95,12 @@ Finesse 1536 : barbes, gravures et textures nettement plus fines qu'en 1024 (com
 Traits nets (par défaut, `--nettete 3`, depuis le 2026-12-07) : la forme elle-même est accentuée
 (rainures, arêtes, bourrelets, au plus 0,06 mm) et ses facettes lissées, sans texture ni GPU en plus.
 Pas de `--relief` : le relief tiré de la texture recopiait ses taches (grain « rouillé »).
+
+Qualité vente (par défaut, depuis le 2026-12-07) : la forme passe par un débruitage qui garde les
+arêtes (grain, escaliers de voxels, arêtes en dents de scie), les traits nets, les détails de l'image,
+une finition légère, puis est allégée à 2,5 M de triangles (`--triangles`, ~125 Mo par STL au lieu de
+~290, sans différence visible). Environ 4 min de calcul en plus par figurine. `--sans-debruitage`
+pour comparer.
 
 Détails de l'image (par défaut, `--details-image 0.12`, depuis le 2026-12-07) : les détails fins de
 l'image de référence (laine, mèches de barbe, tissu, gravures) sont reportés sur la face visible de

@@ -197,6 +197,7 @@ def run_batch(args, user, kernel_id):
         sys.exit('--variantes ne sert qu\'avec des prompts texte')
     common = dict(name=args.name, style=args.style, image_steps=args.steps, resolution=args.finesse,
                   relief_mm=args.relief, nettete=args.nettete, details_image_mm=args.details_image,
+                  debruitage=not args.sans_debruitage, faces_finales=args.triangles,
                   size_mm=args.size or DEFAULT_SIZE.get(args.style, 100.0))
     if args.socle is not None:
         common['base_mm'] = args.socle
@@ -259,6 +260,9 @@ def main():
                        help='traits nets : accentue rainures et aretes de la forme (0 = non)')
         p.add_argument('--details-image', type=float, default=0.12,
                        help="details fins de l'image reportes sur la face visible, en mm (0 = non)")
+        p.add_argument('--sans-debruitage', action='store_true', help='garder le grain de TRELLIS')
+        p.add_argument('--triangles', type=int, default=2_500_000,
+                       help='STL final allege a N triangles (0 = tout garder)')
         if command == 'texte':
             p.add_argument('--variantes', type=int, default=1,
                            help='N > 1 : genere N images (graines seed..seed+N-1) et une planche, '
@@ -278,6 +282,8 @@ def main():
     p.add_argument('--nettete', type=float, default=3.0, help='traits nets (0 = non)')
     p.add_argument('--details-image', type=float, default=0.12,
                    help="details fins de l'image reportes sur la face visible, en mm (0 = non)")
+    p.add_argument('--sans-debruitage', action='store_true', help='garder le grain de TRELLIS')
+    p.add_argument('--triangles', type=int, default=2_500_000, help='STL final allege (0 = tout garder)')
     p.add_argument('--no-wait', action='store_true')
     p.add_argument('--dry-run', action='store_true')
     p = sub.add_parser('preparer-hors-ligne',
@@ -310,7 +316,8 @@ def main():
     job = dict(mode='text' if args.command == 'texte' else 'image', name=args.name,
                size_mm=size, seed=args.seed, image_steps=args.steps, style=args.style,
                resolution=args.finesse, relief_mm=args.relief, nettete=args.nettete,
-               details_image_mm=args.details_image)
+               details_image_mm=args.details_image, debruitage=not args.sans_debruitage,
+               faces_finales=args.triangles)
     if args.socle is not None:
         job['base_mm'] = args.socle
     if getattr(args, 'variantes', 1) > 1:
