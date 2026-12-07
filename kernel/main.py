@@ -34,7 +34,7 @@ DEFAULTS = dict(
     simplify_faces=None,         # plafond de triangles ; None = 3 M en 1024, 6 M en 1536
     project_back=0.9,            # recolle les sommets remailles sur la surface TRELLIS (0 = non)
     relief_mm=0.0,               # > 0 : relief fin guide par la texture TRELLIS (amplitude max en mm)
-    relief_gate=0.25,            # seuil doux du relief (0 = brut, avec le grain sur les surfaces lisses)
+    relief_gate=0.3,             # seuil doux du relief (0 = brut, avec le grain sur les surfaces lisses)
     resolution=1024,             # 1024 ou 1536 (cascade 1536 : memes modeles, details plus fins)
     stop_after=None,             # 'image' : s'arrete apres reference.png (test SDXL)
     style='objet',               # 'objet' ou 'miniature' (voir STYLES)
@@ -567,13 +567,15 @@ def sample_texture(vertices, texture):
     return out
 
 
-def apply_relief(mesh, colors, amplitude, smoothing=40, denoise=2, gate=0.25):
+def apply_relief(mesh, colors, amplitude, smoothing=40, denoise=6, gate=0.3, soften=3, normal_smoothing=4):
     """Relief fin guide par la texture : la luminosite moins sa moyenne locale (passe-haut sur le
     maillage) pousse chaque sommet le long de sa normale, au plus de `amplitude` (unites TRELLIS).
     Sombre = creux (rainures, rayures, joints), clair = bosse. Modifie `mesh` sur place.
-    Version adoucie : le detail est lisse sur `denoise` voisinages (bruit de texture) et un seuil doux
-    `gate` (fraction du detail fort) annule les petites variations : les surfaces lisses restent lisses,
-    seuls gravures, mailles et joints marques sont sculptes (le grain du paladin du 2026-11-26)."""
+    Version lisse (2026-12-07) : la texture TRELLIS est tachee (bruit de pixels, ombres peintes) et le
+    relief brut la recopiait en grain "rouille". Le detail est lisse sur `denoise` voisinages, un seuil
+    doux `gate` annule les petites variations (les surfaces lisses restent lisses), le deplacement est
+    adouci sur `soften` voisinages (profil arrondi, sans marches entre sommets) et pousse le long de
+    normales lissees (`normal_smoothing`) plutot que des normales bruitees du remaillage."""
     import numpy as np
     from scipy.sparse import coo_matrix, diags
     luminance = colors[:, :3] @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
@@ -584,20 +586,24 @@ def apply_relief(mesh, colors, amplitude, smoothing=40, denoise=2, gate=0.25):
                            shape=(n, n)).tocsr()
     degree = np.asarray(adjacency.sum(axis=1)).ravel()
     walk = diags(1.0 / np.maximum(degree, 1)) @ adjacency
-    smooth = luminance.copy()
-    for _ in range(smoothing):                        # moyenne locale (~ quelques dixiemes de mm)
-        smooth = 0.5 * smooth + 0.5 * (walk @ smooth)
-    detail = luminance - smooth
-    for _ in range(denoise):                          # retire le bruit pixel de la texture
-        detail = 0.5 * detail + 0.5 * (walk @ detail)
+
+    def blur(values, passes):
+        for _ in range(passes):
+            values = 0.5 * values + 0.5 * (walk @ values)
+        return values
+
+    detail = luminance - blur(luminance, smoothing)  # moyenne locale (~ quelques dixiemes de mm)
+    detail = blur(detail, denoise)                    # retire le bruit pixel de la texture
     scale = float(np.percentile(np.abs(detail), 98)) or 1.0
     strength = np.clip(detail / scale, -1, 1)
     if gate > 0:                                      # seuil doux : petites variations -> 0
         strength = np.sign(strength) * np.clip((np.abs(strength) - gate) / (1 - gate), 0, 1)
-    offset = strength * amplitude
-    mesh.vertices = mesh.vertices + mesh.vertex_normals * offset[:, None]
-    return dict(amplitude=amplitude, smoothing=smoothing, denoise=denoise, gate=gate,
-                moved_fraction=float((offset != 0).mean()),
+    offset = blur(strength, soften) * amplitude       # profil arrondi
+    normals = blur(np.asarray(mesh.vertex_normals, dtype=np.float32), normal_smoothing)
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
+    mesh.vertices = mesh.vertices + normals * offset[:, None]
+    return dict(amplitude=amplitude, smoothing=smoothing, denoise=denoise, gate=gate, soften=soften,
+                normal_smoothing=normal_smoothing, moved_fraction=float((np.abs(offset) > 1e-6 * amplitude).mean()),
                 mean_abs=float(np.abs(offset).mean()), p98_detail=scale)
 
 
