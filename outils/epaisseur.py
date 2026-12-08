@@ -18,6 +18,7 @@ import json
 import pathlib
 
 TRES_FRAGILE, FRAGILE = 0.5, 0.8          # mm
+PELLICULE = 0.2                           # mm : relief de surface, pas une partie fine
 DEPASSEMENT = 0.4                         # mm : une partie fine plus courte n'est pas fragile
 CREUX = 0.03                              # volume < 3 % de l'enveloppe convexe : peau creuse
 FEUILLE = 0.2                             # mm : paroi plus fine que la grille, mesuree par rayons
@@ -104,7 +105,10 @@ def analyse(stl, samples=60000, seed=0, max_cells=700):
     else:
         depth = np.full(grid.shape, np.inf, np.float32)
     del centres
-    thin = grid & (depth > 0)
+    # Pellicule de surface (relief de detail, marches de la grille, coins vifs) : moins de PELLICULE mm
+    # hors de la matiere epaisse. Elle couvre toute la figurine et relierait toutes les zones fines
+    # en une seule : on ne la compte pas.
+    thin = grid & (depth > max(PELLICULE, 1.5 * pitch))
     labels, count = ndimage.label(thin, structure=np.ones((3, 3, 3)))
     zones, keep = [], np.zeros(count + 1, bool)
     zone_thickness = np.zeros(count + 1, np.float32)              # couleur de la carte : niveau de la zone
