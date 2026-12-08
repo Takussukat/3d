@@ -107,6 +107,11 @@ def process(ref, work, dry_run, log):
     log(f'{ref} : telechargement')
     kaggle('datasets', 'download', ref, '-p', str(folder), '--unzip')
     kaggle('datasets', 'metadata', ref, '-p', str(folder))
+    meta_path = folder / 'dataset-metadata.json'
+    meta = json.loads(meta_path.read_text()).get('info', {})         # format de lecture -> format d'envoi
+    meta_path.write_text(json.dumps(dict(id=ref, title=meta.get('title', ref.split('/')[-1]),
+                                         subtitle=meta.get('subtitle', ''), description=meta.get('description', ''),
+                                         licenses=meta.get('licenses') or [dict(name='other')]), ensure_ascii=False))
     index_path = folder / 'index.json'
     index = json.loads(index_path.read_text()) if index_path.is_file() else []
     changed, removed = [], []
