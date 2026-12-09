@@ -72,7 +72,7 @@ def voxeliser(mesh, pitch):
     return grid, low
 
 
-def analyse(stl, samples=60000, seed=0, max_cells=700):
+def analyse(stl, samples=60000, seed=0, max_cells=700, max_voxels=120e6):
     """Ouverture morphologique : la matiere ou ne passe pas une boule de FRAGILE mm de diametre est
     plus fine que FRAGILE. Les zones fines sont regroupees, mesurees (epaisseur = 2 x rayon de la plus
     grande boule inscrite) et localisees."""
@@ -91,7 +91,10 @@ def analyse(stl, samples=60000, seed=0, max_cells=700):
                     enveloppe_mm3=round(hull, 1), volume_fin_mm3=None, part_fine=None, verdict='creux',
                     seuils_mm=dict(tres_fragile=TRES_FRAGILE, fragile=FRAGILE), zones=[],
                     _points=points, _thin=empty, _thin_thickness=np.zeros(0))
-    pitch = max(0.08, float(mesh.extents.max()) / max_cells)
+    # Plafond sur le nombre total de voxels : une figurine large (patineuse bras ouverts, 55 x 60 x 62 mm)
+    # donnait ~300 M voxels a 0,089 mm et les transformees de distance depassaient 15 Go (processus tue).
+    pitch = max(0.08, float(mesh.extents.max()) / max_cells,
+                float(np.prod(mesh.extents + 4 * 0.08) / max_voxels) ** (1 / 3))
     grid, low = voxeliser(mesh, pitch)
     # rayon de boule inscrite (centre du voxel -> paroi : la paroi passe a mi-chemin du voxel vide)
     inside = (ndimage.distance_transform_edt(grid).astype(np.float32) - 0.5) * pitch
