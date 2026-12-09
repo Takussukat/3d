@@ -23,6 +23,14 @@ kaggle kernels list --mine | head -3                         # vérifie l'accès
 Si Kaggle répond 401/403 ou « no rule allows host », s'arrêter et le signaler : jeton ou réseau à
 corriger dans l'environnement « 3d ».
 
+## Kaggle en file d'attente (QUEUED)
+
+Les T4 gratuits de Kaggle sont parfois saturés : un kernel peut rester `QUEUED` des heures sans erreur
+(08/12 et 09/12), alors qu'un renvoi démarre aussitôt. Si un kernel (planches ou 3D) reste `QUEUED`
+plus de 30 min, prévenir l'utilisateur tout de suite au lieu d'attendre : il l'annule sur kaggle.com
+(la CLI ne sait pas annuler), puis repousser le même kernel avec `kaggle kernels push -p build/stl-factory`,
+sans relancer `stl_factory.py lot`. Si la publication échoue (processus tué, code 137), le dire aussitôt.
+
 ## 1. Choisir 4 figurines
 
 **Historique** : la référence est Kaggle, pas seulement Git (une session planifiée peut ne pas
