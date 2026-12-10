@@ -22,6 +22,7 @@ PELLICULE = 0.2                           # mm : relief de surface, pas une part
 DEPASSEMENT = 0.4                         # mm : une partie fine plus courte n'est pas fragile
 CREUX = 0.03                              # volume < 3 % de l'enveloppe convexe : peau creuse
 FEUILLE = 0.2                             # mm : paroi plus fine que la grille, mesuree par rayons
+CREUX_FEUILLE = 0.05                      # part de surface en feuille au-dela de laquelle le STL est creux
 
 
 def voxeliser(mesh, pitch):
@@ -162,7 +163,9 @@ def analyse(stl, samples=60000, seed=0, max_cells=700, max_voxels=120e6):
                              hauteur_mm=[round(float(points[sheet, 2].min()), 1), round(float(points[sheet, 2].max()), 1)],
                              endroit='parois en feuille (' + _endroit((points[sheet].mean(0) - mesh.bounds[0])
                                                                        / np.maximum(size, 1e-9)) + ')'))
-        verdict = 'creux' if sheet.mean() > 0.3 else 'fragile'      # peau creuse posee sur un socle
+        # Peau creuse posee sur un socle. Seuil 5 % : figurines pleines publiees <= 0,1 %, creuses
+        # >= 23 % (ballerine du 2026-12-10, jambes et bras en peau : passait sous l'ancien seuil de 30 %).
+        verdict = 'creux' if sheet.mean() > CREUX_FEUILLE else 'fragile'
     thin_points = np.r_[(np.argwhere(thin_kept) + 0.5) * pitch + low, points[sheet]]
     thin_thickness = np.r_[zone_thickness[labels[thin_kept]], wall[sheet]]
     return dict(stl=str(stl), pas_mm=round(pitch, 3), volume_mm3=round(total_volume, 1),
