@@ -198,6 +198,7 @@ def run_batch(args, user, kernel_id):
     common = dict(name=args.name, style=args.style, image_steps=args.steps, resolution=args.finesse,
                   relief_mm=args.relief, nettete=args.nettete, details_image_mm=args.details_image,
                   debruitage=not args.sans_debruitage, faces_finales=args.triangles,
+                  interieur=not args.sans_interieur, epaisseur_min_mm=args.epaisseur_min,
                   size_mm=args.size or DEFAULT_SIZE.get(args.style, 100.0))
     if args.socle is not None:
         common['base_mm'] = args.socle
@@ -261,6 +262,10 @@ def main():
         p.add_argument('--details-image', type=float, default=0.12,
                        help="details fins de l'image reportes sur la face visible, en mm (0 = non)")
         p.add_argument('--sans-debruitage', action='store_true', help='garder le grain de TRELLIS')
+        p.add_argument('--sans-interieur', action='store_true',
+                       help="ne pas remplir l'interieur ouvert par un trou (comparaison)")
+        p.add_argument('--epaisseur-min', type=float, default=0.0,
+                       help='feuilles plus fines epaissies a cette valeur, en mm (0 = non ; en test)')
         p.add_argument('--triangles', type=int, default=2_500_000,
                        help='STL final allege a N triangles (0 = tout garder)')
         if command == 'texte':
@@ -283,6 +288,10 @@ def main():
     p.add_argument('--details-image', type=float, default=0.12,
                    help="details fins de l'image reportes sur la face visible, en mm (0 = non)")
     p.add_argument('--sans-debruitage', action='store_true', help='garder le grain de TRELLIS')
+    p.add_argument('--sans-interieur', action='store_true',
+                   help="ne pas remplir l'interieur ouvert par un trou (comparaison)")
+    p.add_argument('--epaisseur-min', type=float, default=0.0,
+                   help='feuilles plus fines epaissies a cette valeur, en mm (0 = non ; en test)')
     p.add_argument('--triangles', type=int, default=2_500_000, help='STL final allege (0 = tout garder)')
     p.add_argument('--no-wait', action='store_true')
     p.add_argument('--dry-run', action='store_true')
@@ -317,7 +326,8 @@ def main():
                size_mm=size, seed=args.seed, image_steps=args.steps, style=args.style,
                resolution=args.finesse, relief_mm=args.relief, nettete=args.nettete,
                details_image_mm=args.details_image, debruitage=not args.sans_debruitage,
-               faces_finales=args.triangles)
+               faces_finales=args.triangles, interieur=not args.sans_interieur,
+               epaisseur_min_mm=args.epaisseur_min)
     if args.socle is not None:
         job['base_mm'] = args.socle
     if getattr(args, 'variantes', 1) > 1:

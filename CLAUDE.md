@@ -11,13 +11,16 @@ Répondre en français.
     lu depuis un dataset Kaggle privé (taille vérifiée), remeshing CuMesh patché par blocs (`patched_source`).
     Ce remeshing part d'une distance non signée : il laisse une peau double de ~0,01 mm (STL creux, non
     imprimable). `solidify` la remplit (voxels 0,05 mm, fentes < 1,6 mm bouchées, surface nets recollée
-    sur la peau, `plein`/`fermeture_mm`), puis débruitage qui garde les arêtes (`denoise_mesh` : filtrage bilatéral des normales), traits nets
+    sur la peau, `plein`/`fermeture_mm` ; intérieur ouvert par un trou rempli s'il est presque enfermé et
+    bordé de peau mince, `fill_enclosed`/`interieur` ; feuilles < 0,5 mm épaissies à 0,6 mm,
+    `thicken_sheets`/`epaisseur_min_mm`, en test, 0 par défaut), puis débruitage qui garde les arêtes (`denoise_mesh` : filtrage bilatéral des normales), traits nets
     (`sharpen_geometry`, `nettete` = 3 : masque flou sur la forme, adouci le long de la surface)
     puis détails de l'image (`transfer_image_details`, 0,12 mm : caméra retrouvée par la silhouette de
     `conditioning.png`, détails fins de l'image recalés et reportés sur la face visible)
     puis finition légère (`denoise_mesh`) et allègement CuMesh à 2,5 M de triangles (`faces_finales`)
   - `repair` (CPU) : retrait des fragments, puis `make_manifold` sépare de 2 µm les nappes qui se touchent
-    (arêtes à 4 faces du dual contouring), puis contrôle de dérive (p95 ≤ 0,3 % de la taille) → `*-repaired-*.stl`.
+    (arêtes à 4 faces du dual contouring), puis contrôle de dérive (p95 ≤ 0,3 % de la taille ; encombrement comparé à l'original sans les
+    éclats retirés, aire retirée ≤ 1 %) → `*-repaired-*.stl`.
     Les passes CuMesh doublaient les arêtes non-manifold : ne pas les remettre sans test.
   - Sortie TRELLIS.2 déjà en Z vers le haut : pas de rotation, objet posé sur Z = 0.
 - `kernel/build_wheels.py` : kernel Kaggle qui compile les 4 wheels (CUDA 12.4 installé par le kernel, car l'image
@@ -45,4 +48,5 @@ Répondre en français.
 ## Idées suivantes
 - Interface Gradio (lancement + aperçu 3D)
 - File d'attente pour plusieurs travaux
-- Épaissir automatiquement les parties de moins de 0,5 mm (le contrôle `outils/epaisseur.py` les signale déjà)
+- Épaissir aussi les tiges et détails fins de 0,5 à 0,8 mm (les feuilles < 0,5 mm le sont depuis le 2026-12-12)
+- Détourage : BiRefNet a effacé le tronc en bois du harfang (2026-12-11) ; comparer son masque au fond uni de SDXL

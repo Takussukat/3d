@@ -35,6 +35,8 @@ DEFAULTS = dict(
     project_back=0.9,            # recolle les sommets remailles sur la surface TRELLIS (0 = non)
     plein=True,                  # remplit la peau double du remeshing (sinon STL creux, ~0,01 mm de paroi)
     fermeture_mm=0.8,            # fentes plus etroites que 2 x fermeture bouchees (bords de manteau ouverts)
+    interieur=True,              # remplit aussi l'interieur ouvert par un trou de la peau (bas de robe, tutu)
+    epaisseur_min_mm=0.0,        # > 0 : feuilles plus fines (voiles, bords de cape) epaissies a ~cette valeur (en test)
     nettete=3.0,                 # traits nets : accentue rainures et aretes de la forme, lisse les facettes (0 = non)
     details_image_mm=0.12,       # details fins de l'image de reference reportes sur la face visible (0 = non)
     debruitage=True,             # debruitage qui garde les aretes : grain, dents de scie, peau d'orange
@@ -140,7 +142,7 @@ STYLES = dict(
         negative=('base, pedestal, scenery, multiple figures, cropped, cut off feet, '
                   'thin loose hair strands, wispy fur, floating particles, smoke, fire, chains, '
                   'transparent, glowing, painted colors, photo, text, watermark, blurry, lowres, '
-                  'deformed hands, extra limbs, harsh shadows')),
+                  'deformed hands, extra limbs, extra arms, extra hands, harsh shadows')),
 )
 # Figurines de Noel : objets de decoration et de collection (pas de jeu), style mignon et stylise,
 # sans neige qui tombe ni guirlandes lumineuses (inimprimables). Socle rond de 40 mm par defaut.
@@ -151,7 +153,8 @@ STYLES['noel'] = dict(
             'plain grey background, studio lighting'),
     negative=('base, pedestal, scenery, multiple figures, cropped, cut off, thin loose strands, '
               'floating particles, snowfall, smoke, glowing lights, transparent, painted colors, photo, '
-              'text, watermark, blurry, lowres, deformed hands, extra limbs, harsh shadows'))
+              'text, watermark, blurry, lowres, deformed hands, extra limbs, extra arms, extra hands, '
+              'harsh shadows'))
 if JOB['style'] not in STYLES:
     raise ValueError(f"style inconnu : {JOB['style']} (choix : {', '.join(STYLES)})")
 STYLE = STYLES[JOB['style']]
@@ -539,7 +542,8 @@ def infer():
         unit = SIZE / float((v.max(0) - v.min(0)).max())                 # mm par unite TRELLIS
         try:
             nv, nf, solid_info = solidify(v.astype(np.float64) * unit, f.astype(np.int64),
-                                          close=float(JOB['fermeture_mm']))
+                                          close=float(JOB['fermeture_mm']), interior=bool(JOB['interieur']),
+                                          min_thickness=float(JOB['epaisseur_min_mm']))
         except Exception as error:                    # jamais bloquant : la peau reste, signalee
             nv = nf = None
             solid_info = dict(ok=False, error=repr(error)[:300])
@@ -921,7 +925,7 @@ def denoise_mesh(mesh, sigma=0.35, normal_iterations=15, vertex_iterations=15):
 
 
 def solidify(vertices, faces, pitch=0.05, close=0.8, grow=3, sigma=0.8, snap=3.0, max_cells=450e6,
-              iterations=150):
+              iterations=150, interior=True, min_thickness=0.6):
     """Remplit la peau double laissee par le remeshing (sommets en mm) : volume plein, etanche.
 
     Le dual contouring de CuMesh part d'une distance non signee : il entoure la surface TRELLIS de
@@ -952,6 +956,30 @@ def solidify(vertices, faces, pitch=0.05, close=0.8, grow=3, sigma=0.8, snap=3.0
     outside = labels == labels[0, 0, 0]
     del labels
     outside = (ndimage.distance_transform_edt(~outside) <= radius) & ~coarse
+    # Interieur ouvert par un trou plus large que la fermeture : rempli s'il est presque enferme.
+    interior_info = None
+    if interior:
+        try:
+            filled, interior_info = fill_enclosed(coarse, outside)
+            interior_info['volume_mm3'] = round(float(filled.sum()) * (2 * pitch) ** 3, 1)
+            outside &= ~filled
+            del filled
+        except Exception as error:                   # jamais bloquant : remplissage d'avant
+            interior_info = dict(error=repr(error)[:200])
+        gc.collect()
+    # Feuilles plus fines que min_thickness / 1,2 : epaissies a ~min_thickness (pas grossier 2 x pitch ;
+    # la croissance fine de `grow` voxels reprend grow x pitch de chaque cote).
+    sheet_info = None
+    if min_thickness > 0:
+        try:
+            add, sheet_info = thicken_sheets(outside, thin=min_thickness / (2.4 * 2 * pitch),
+                                             radius=(min_thickness / 2 + grow * pitch) / (2 * pitch))
+            sheet_info['volume_mm3'] = round(float(add.sum()) * (2 * pitch) ** 3, 1)
+            outside &= ~add
+            del add
+        except Exception as error:                   # jamais bloquant
+            sheet_info = dict(error=repr(error)[:200])
+        gc.collect()
     del coarse
     # Exterieur fin : germes grossiers (sans mur), puis `grow` voxels fins jusqu'a la peau.
     seeds = outside.repeat(2, 0).repeat(2, 1).repeat(2, 2)
@@ -1028,8 +1056,109 @@ def solidify(vertices, faces, pitch=0.05, close=0.8, grow=3, sigma=0.8, snap=3.0
         moved[flipped] = v[flipped]
     info = dict(ok=bool(len(f) and volume > 0), pitch_mm=round(pitch, 4), close_mm=close,
                 volume_mm3=round(volume, 1), faces=int(len(f)), snapped=round(float((weight > 0.5).mean()), 3),
-                seconds=round(time.monotonic() - started, 1))
+                interieur=interior_info, feuilles=sheet_info, seconds=round(time.monotonic() - started, 1))
     return moved, f, info
+
+
+# Air enferme : 26 directions (axes, diagonales des faces et des cubes). Poids = angle solide du cone
+# de directions le plus proche de chacune (Monte-Carlo, 4 M tirages ; un poids par famille).
+RAY_WEIGHTS = {1: 0.04576, 2: 0.03700, 3: 0.03518}
+
+
+def blocked_fraction(wall):
+    """Pour chaque voxel, part de l'angle solide (26 directions) dont le rayon rencontre `wall`.
+    Rayon dans la direction d : OU des voxels x + k d (k >= 1), par doublement (log2 n passes)."""
+    import numpy as np
+    shape = wall.shape
+    frac = np.zeros(shape, np.float32)
+    hit, tmp = np.empty_like(wall), np.empty_like(wall)
+
+    def shifted(src, d, s, out):                      # out[x] = src[x + s d], faux hors de la grille
+        out.fill(False)
+        a, b = [], []
+        for c, n in zip(d, shape):
+            c *= s
+            if abs(c) >= n:
+                return out
+            a.append(slice(c, n) if c >= 0 else slice(0, n + c))
+            b.append(slice(0, n - c) if c >= 0 else slice(-c, n))
+        out[tuple(b)] = src[tuple(a)]
+        return out
+
+    for d in [(i, j, k) for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1) if (i, j, k) != (0, 0, 0)]:
+        shifted(wall, d, 1, hit)
+        s = 1
+        while s < max(shape):
+            hit |= shifted(hit, d, s, tmp)
+            s *= 2
+        np.add(frac, RAY_WEIGHTS[sum(map(abs, d))], out=frac, where=hit)
+    return frac
+
+
+def fill_enclosed(wall, outside, tau=0.85, thin_vox=4.5, min_thin=0.5, band=3):
+    """Interieur ouvert par un trou de la peau (bas de robe ou de tutu, ventre du harfang) : le
+    remplissage par l'exterieur y entrait et la figurine restait une peau de 0,1 mm (ballerine du
+    2026-12-10, harfang du 2026-12-11...). Air presque enferme (>= tau de l'angle solide bloque par la
+    peau) et borde surtout de matiere mince (demi-epaisseur locale <= thin_vox voxels) : rempli.
+    Une fente entre deux volumes epais (baton contre le manteau du berger) reste vide.
+    `wall` et `outside` : grilles booleennes de meme pas ; renvoie la grille des voxels a remplir."""
+    import numpy as np
+    from scipy import ndimage
+    full = np.ones((3, 3, 3), bool)
+    blocked = ndimage.binary_dilation(wall, structure=full)   # mur etanche aux rayons diagonaux
+    frac = blocked_fraction(blocked)
+    candidates = outside & ~blocked & (frac >= tau)
+    del frac, blocked
+    labels, count = ndimage.label(candidates, structure=full)
+    del candidates
+    if not count:
+        return np.zeros_like(wall), dict(candidates=0, filled=0)
+    material = ~outside
+    depth = ndimage.distance_transform_edt(material).astype(np.float32)
+    thickness = ndimage.maximum_filter(depth, size=7)              # demi-epaisseur locale (voxels)
+    del depth
+    near = ndimage.maximum_filter(labels, size=7)[material]       # poche d'air voisine (3 voxels)
+    thin = thickness[material] <= thin_vox
+    del thickness
+    total = np.bincount(near, minlength=count + 1)
+    ratio = np.bincount(near, weights=thin, minlength=count + 1) / np.maximum(total, 1)
+    del near, thin
+    keep = ratio >= min_thin
+    keep[0] = False
+    filled = keep[labels]
+    del labels
+    # jusqu'a la peau : les candidats s'arretent a 2 voxels du mur (mur dilate)
+    filled = ndimage.binary_dilation(filled, structure=ndimage.generate_binary_structure(3, 1),
+                                     iterations=band, mask=outside)
+    rejected = ratio[1:][~keep[1:]]
+    return filled, dict(candidates=int(count), filled=int(keep.sum()),
+                        best_rejected_ratio=round(float(rejected.max()), 3) if len(rejected) else None)
+
+
+def thicken_sheets(outside, thin, radius, min_voxels=200):
+    """Feuilles et tiges plus fines que ~2 x `thin` voxels (voiles de tutu, bords de cape, plumet) :
+    leur plan median (maximum local de la profondeur, au plus `thin`) est epaissi a `radius` voxels
+    de part et d'autre. Les details d'un volume epais ne bougent pas : leur profondeur croit vers
+    l'interieur, ce ne sont pas des maxima locaux. Renvoie les voxels d'air a remplir."""
+    import numpy as np
+    from scipy import ndimage
+    material = ~outside
+    depth = ndimage.distance_transform_edt(material).astype(np.float32)
+    ridge = material & (depth <= thin) & (depth >= ndimage.maximum_filter(depth, size=3))
+    del depth, material
+    labels, count = ndimage.label(ridge, structure=np.ones((3, 3, 3), bool))
+    keep = np.bincount(labels.ravel()) >= min_voxels    # pas les grains isoles
+    keep[0] = False
+    ridge = keep[labels]
+    del labels
+    if not ridge.any():
+        return np.zeros_like(outside), dict(sheet_voxels=0)
+    lo = np.maximum(np.argwhere(ridge).min(0) - int(radius) - 2, 0)
+    hi = np.argwhere(ridge).max(0) + int(radius) + 3
+    box = tuple(slice(a, b) for a, b in zip(lo, hi))
+    add = np.zeros_like(outside)
+    add[box] = (ndimage.distance_transform_edt(~ridge[box]) <= radius) & outside[box]
+    return add, dict(sheet_voxels=int(ridge.sum()), added_voxels=int(add.sum()))
 
 
 def rasterize_surface(vertices, faces, origin, pitch, shape, chunk=500_000):
@@ -1377,7 +1506,9 @@ def make_manifold(vertices, faces, gap=0.002, min_fraction=0.01):
     parts = m.split(only_watertight=False)
     biggest = max(len(p.faces) for p in parts)
     kept = [p for p in parts if len(p.faces) >= min_fraction * biggest]
+    removed_area = float(sum(p.area for p in parts if len(p.faces) < min_fraction * biggest))
     m = trimesh.util.concatenate(kept)
+    kept_extents = m.extents.tolist()
     v, f, moved = split_vertices(np.asarray(m.vertices), np.asarray(m.faces, dtype=np.int64), gap)
     m = trimesh.Trimesh(v, f, process=True)                 # fusion comme a la relecture d'un STL
     pinched = 0
@@ -1388,7 +1519,8 @@ def make_manifold(vertices, faces, gap=0.002, min_fraction=0.01):
         if not count:
             break
     return m, dict(
-        fragments_removed=len(parts) - len(kept), vertices_split=moved, edges_split=pinched)
+        fragments_removed=len(parts) - len(kept), fragments_area_mm2=round(removed_area, 3),
+        kept_extents_mm=kept_extents, vertices_split=moved, edges_split=pinched)
 
 
 def repair():
@@ -1438,14 +1570,21 @@ def repair():
     d1 = trimesh.proximity.closest_point(original, p1)[1]
     # Tolerances calibrees a 0.3 mm / 0.5 mm pour 100 mm, mises a l'echelle.
     p95_limit, extent_limit = 0.003 * SIZE, 0.005 * SIZE
+    # Encombrement compare a l'original SANS les eclats retires : une poussiere de 2 a 12 triangles
+    # (aire nulle) isolee a 21 mm du corps agrandissait la boite de l'original et bloquait la figurine
+    # (harfang du 2026-12-11, enfant du 2026-12-10). Une vraie perte se voit a l'aire retiree.
+    kept_extents = np.asarray(repair_info.pop('kept_extents_mm'))
     drift = dict(original_to_repair_p95_mm=float(np.percentile(d0, 95)),
                  repair_to_original_p95_mm=float(np.percentile(d1, 95)),
                  sampled_max_mm=float(max(d0.max(), d1.max())),
-                 max_extent_change_mm=float(np.abs(original.extents - delivered.extents).max()),
+                 max_extent_change_mm=float(np.abs(kept_extents - delivered.extents).max()),
+                 fragments_extent_change_mm=float(np.abs(original.extents - kept_extents).max()),
+                 fragments_area_limit_mm2=round(0.01 * float(original.area), 1),
                  p95_limit_mm=p95_limit, extent_limit_mm=extent_limit, samples_per_direction=3000)
     topology_ok = bool(delivered.is_volume and after['nonmanifold_edges'] == 0)
     shape_ok = bool(max(drift['original_to_repair_p95_mm'], drift['repair_to_original_p95_mm']) <= p95_limit
-                    and drift['max_extent_change_mm'] <= extent_limit)
+                    and drift['max_extent_change_mm'] <= extent_limit
+                    and repair_info['fragments_area_mm2'] <= drift['fragments_area_limit_mm2'])
     if topology_ok and shape_ok:
         delivered.export(REPAIRED_STL)
         candidate_path.unlink(missing_ok=True)

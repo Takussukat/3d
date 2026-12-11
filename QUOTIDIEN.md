@@ -55,6 +55,10 @@ compte rendu et s'arrêter.
 - Pour chacun, un prompt anglais de 30 mots maximum : le sujet, sa pose, ses accessoires.
   Pas de mots de style (le style `THEME_STYLE` les ajoute). Préférer objets tenus près du corps,
   formes épaisses, pas de fumée, neige qui tombe, guirlandes lumineuses ni mèches fines.
+- **Une action simple, deux mains au plus** : dire ce que fait chaque main (« holding a lantern in
+  his right hand, left hand on his hip »). Jamais deux actions qui demandent trois mains : le santon
+  du 2026-12-11 (« playing a flute with one hand and beating a drum ») est sorti avec trois bras.
+  Pas d'instrument à deux mains avec un autre objet tenu.
 - Taille et socle (`"size"`, `"socle"`) — Noël : 60 mm pour un personnage, 45–50 mm pour un animal
   ou un petit objet, 70–80 mm pour un sapin ou une maison ; socle 40 mm (50 pour les grandes
   pièces). Fantasy : 32 mm et socle 25 pour un humanoïde, 45–60 mm et 32–40 pour un grand.
@@ -69,18 +73,23 @@ compte rendu et s'arrêter.
 ## 2. Planches de variantes (~15 min)
 
 ```bash
-python stl_factory.py lot build/jour/planches.json --name planches-DATE --variantes 4 --style noel
+python stl_factory.py lot build/jour/planches.json --name planches-DATE --variantes 6 --style noel
 ```
 
 Résultat : `resultats/planches-DATE/<slug>/planche.png` et `variantes/graine-*.png`.
 
 ## 3. Choisir la meilleure variante de chaque figurine
 
-Regarder chaque `planche.png`. Critères, dans l'ordre :
+`planche.png` sert d'aperçu ; le choix se fait en ouvrant **chaque** `variantes/graine-*.png` en
+grand (1024 px) : sur les vignettes de la planche, le troisième bras du santon du 2026-12-11 est
+passé inaperçu. Pour chaque variante, compter à voix haute dans le raisonnement : 1 tête, 2 bras,
+2 mains, 2 jambes (4 pattes pour un animal) ; suivre chaque bras de l'épaule à la main ; vérifier
+que chaque main tient ce que dit le prompt et que l'accessoire demandé est là. Une seule erreur
+d'anatomie = variante rejetée, même si elle est la plus belle. Critères, dans l'ordre :
 1. une seule figurine, entière (pieds et tête visibles), de face ou de trois-quarts ;
-2. silhouette lisible et **élancée** (bras et jambes détachés du corps, pas un bloc compact),
+2. anatomie correcte (comptage ci-dessus), arme ou accessoire cohérent ;
+3. silhouette lisible et **élancée** (bras et jambes détachés du corps, pas un bloc compact),
    membres et accessoires assez épais, peu d'éléments fins détachés ;
-3. anatomie correcte (mains, nombre de membres), arme cohérente ;
 4. fond uni sans décor ; à qualité égale, préférer une variante sans socle généré
    (SDXL en dessine souvent un malgré le négatif ; il se retrouve alors sur notre socle rond).
 
@@ -121,8 +130,18 @@ de 0,05 mm, fentes de moins de 1,6 mm bouchées, surface recollée sur l'origina
 figurine. Vérifier dans `summary.json` que `plein.ok` est vrai et que `plein.volume_mm3` se compte
 en milliers (berger 60 mm : ~7 500 mm³).
 
+Intérieur ouvert et feuilles minces (par défaut, depuis le 2026-12-12) : quand la peau de TRELLIS a
+un trou plus large que la fermeture (bas de robe ou de tutu, dessous du harfang), le remplissage
+entrait par le trou et le corps restait une peau de 0,1 mm (5 figurines écartées « creuses » du 09
+au 11/12). L'air presque enfermé (≥ 85 % des directions bloquées) et bordé surtout de peau mince
+est maintenant rempli (`plein.interieur`) ; une fente entre deux volumes épais (bâton contre le
+manteau) reste vide. `--sans-interieur` pour comparer. En test : les vraies feuilles de moins de
+0,5 mm (voiles de tutu, bords de cape) épaissies à ~0,6 mm autour de leur plan médian
+(`--epaisseur-min 0.6`, `plein.feuilles` ; 0 par défaut tant que ce n'est pas validé).
+
 Vérifier pour chaque figurine `repair_report.json` : statut `TOPOLOGY_AND_SAMPLED_DRIFT_PASS` et
-`base.ok = true`. Une figurine en échec n'est pas publiée (la signaler dans le compte rendu) ;
+`base.ok = true` (depuis le 2026-12-12, l'encombrement est comparé à l'original sans les éclats
+retirés : une poussière isolée à 21 mm du corps bloquait le harfang du 2026-12-11). Une figurine en échec n'est pas publiée (la signaler dans le compte rendu) ;
 une figurine abandonnée faute de mémoire en 1536 n'est pas refaite en 1024.
 
 ## 5. Descriptions de vente
