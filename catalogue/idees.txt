@@ -52,3 +52,4 @@ animal | red fox standing on four legs wearing a knitted scarf, bushy tail raise
 creche | provencal santon man in trousers and waistcoat carrying a bundle of firewood on his back, walking
 animal | red squirrel standing on its hind legs holding a pine cone, bushy tail curled up
 objet | music box ballerina doll standing on tiptoe, arms raised above her head, short tutu
+creche | provencal santon tambourinaire, young man in trousers and waistcoat playing a small flute with one hand and beating a drum hanging at his side, standing
