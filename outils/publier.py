@@ -128,7 +128,7 @@ def main():
     out = ROOT / 'build' / 'catalogue' / args.date
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
-    published = []
+    published, styles_vus = [], []
     for folder, summary in figurines(args.lot):
         slug = folder.name
         report_path = folder / 'repair_report.json'
@@ -174,6 +174,7 @@ def main():
         description = text.read_text(encoding='utf-8').strip() if text.is_file() else None
         (out / f'{slug}__fiche.md').write_text(
             fiche(slug, summary, main_stl, with_base, description, epaisseur.resume(rapport)), encoding='utf-8')
+        styles_vus.append(dict(style=summary.get('job', {}).get('style')))
         published.append(dict(slug=slug, name=summary.get('job', {}).get('name'),
                               prompt=summary.get('job', {}).get('prompt'),
                               seed=summary.get('job', {}).get('seed'), with_base=bool(with_base),
@@ -183,9 +184,12 @@ def main():
         sys.exit('Aucune figurine valide a publier')
 
     dataset = f'{args.user}/figurines-{args.date}'
+    styles = {str(item['style']) for item in styles_vus}
+    theme = ('figurines de Noel' if any(s.startswith('noel') for s in styles)
+             else 'figurines fantasy JDR' if 'miniature' in styles else 'figurines')
     (out / 'dataset-metadata.json').write_text(json.dumps(dict(
         title=f'Figurines {args.date}', id=dataset, licenses=[dict(name='other')],
-        subtitle=f'{len(published)} figurines fantasy JDR generees (STL, rendus, fiches)'),
+        subtitle=f'{len(published)} {theme} generees (STL, rendus, fiches)'),
         indent=2))
     (out / 'index.json').write_text(json.dumps(published, indent=2, ensure_ascii=False))
     print(f'Dossier : {out}')
