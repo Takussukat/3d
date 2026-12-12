@@ -252,13 +252,16 @@ def copy_models(with_trellis=True):
     repos = [repo for repo in OFFLINE_MODELS if repo != 'microsoft/TRELLIS-image-large']  # sous TRELLIS.2-4B
     if not with_trellis:
         repos = [repo for repo in repos if repo in (JOB['image_model'], 'madebyollin/sdxl-vae-fp16-fix')]
-    record('copying_models', repos=repos)
+    # Modeles de texture (3,5 Go) : seulement pour --relief.
+    skip = () if float(JOB['relief_mm']) > 0 else ('slat_flow_imgshape2tex_', 'tex_dec_')
+    record('copying_models', repos=repos, skipped=skip)
     shutil.rmtree(LOCAL_MODELS, ignore_errors=True)
     started, total = time.monotonic(), 0
     for repo in repos:
         if not (MODELS_DIR / repo).is_dir():
             continue
-        for source in sorted(p for p in (MODELS_DIR / repo).rglob('*') if p.is_file()):
+        for source in sorted(p for p in (MODELS_DIR / repo).rglob('*')
+                             if p.is_file() and not p.name.startswith(skip)):
             target = LOCAL_MODELS / source.relative_to(MODELS_DIR)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
