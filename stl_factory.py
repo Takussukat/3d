@@ -310,6 +310,10 @@ def main():
     sub.add_parser('statut')
     p = sub.add_parser('recuperer')
     p.add_argument('--name', required=True)
+    p = sub.add_parser('relancer', help='kernel bloque en file : renvoie le meme travail en session neuve sur '
+                                        'un kernel de secours (sans annuler, ce que seul kaggle.com permet)')
+    p.add_argument('--vers', help='kernel de secours (defaut : <kernel>-2)')
+    p.add_argument('--dry-run', action='store_true', help='preparer sans rien envoyer')
     args = parser.parse_args()
 
     user = kaggle_user()
@@ -326,6 +330,24 @@ def main():
         return
     if args.command == 'recuperer':
         fetch(kernel_id, slug_of(args), args.out)
+        return
+    if args.command == 'relancer':
+        # Le 2026-12-12, des sessions sont restees des heures en file pendant que des envois neufs
+        # demarraient en 1 a 3 min : une session neuve, sur un autre kernel, contourne le blocage.
+        source = HERE / 'build' / args.kernel
+        if not (source / 'kernel-metadata.json').is_file():
+            sys.exit(f'Rien a relancer : {source} absent (preparer le lot avec la commande lot)')
+        spare = args.vers or f'{args.kernel}-2'
+        target = HERE / 'build' / spare
+        shutil.rmtree(target, ignore_errors=True)
+        shutil.copytree(source, target)
+        metadata = json.loads((target / 'kernel-metadata.json').read_text())
+        metadata.update(id=f'{user}/{spare}', title=spare.replace('-', ' ').title())
+        (target / 'kernel-metadata.json').write_text(json.dumps(metadata, indent=2))
+        kaggle('kernels', 'push', '-p', target, dry=args.dry_run)
+        print(f'Session neuve sur {user}/{spare}. Suivi : kaggle kernels status {user}/{spare} ; '
+              f'ensuite python stl_factory.py --kernel {spare} recuperer --name <lot>. '
+              f"L'ancienne session reste en file tant qu'elle n'est pas annulee sur kaggle.com.")
         return
 
     if args.command == 'lot':

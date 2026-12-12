@@ -28,14 +28,22 @@ corriger dans l'environnement « 3d ».
 
 ## Kaggle en file d'attente (QUEUED)
 
-Les GPU T4 gratuits de Kaggle sont parfois tous pris : un kernel GPU reste alors `QUEUED` des heures,
-sans erreur (08/12, 09/12 ; le 12/12 de 07:00 à plus de 11:30 UTC). Ce n'est pas notre code : le 12/12,
-les kernels CPU démarraient aussitôt, un kernel GPU sans Internet (`--hors-ligne`) attendait autant que
-celui avec, et un renvoi après annulation est resté plus d'une heure en file. La nuit, la file était
-vide (lot envoyé le 12/12 à 01:13, heure de Paris : démarré sans attente), d'où la tâche à 01:37.
+Un kernel GPU peut rester `QUEUED` des heures, sans erreur (08/12, 09/12, 12/12), alors qu'un envoi
+neuf démarre souvent en quelques minutes. Le 12/12 : sessions bloquées à 06:54 (annulée à 10:10), 10:13
+(70 min) et 15:24 (encore en file à 17:50), pendant que des envois neufs démarraient en 1 à 3 min (11:27,
+11:46, 17:47, ce dernier sur un autre kernel alors que celui de 15:24 restait bloqué). Ce n'est donc pas
+seulement un manque de GPU : une session peut rester coincée dans la file. Les kernels CPU démarrent
+toujours aussitôt ; couper Internet (`--hors-ligne`) ne change rien. La nuit, la file était vide (lot
+envoyé le 12/12 à 01:13, heure de Paris : démarré sans attente), d'où la tâche à 01:37.
 
-Règle : **ne jamais annuler ni renvoyer un kernel en file** (il perdrait sa place ; l'utilisateur n'a
-rien à faire). Attendre, même plusieurs heures, puis reprendre la procédure là où elle en était.
+Règle (la CLI ne sait pas annuler, seul kaggle.com le peut) :
+- **En file depuis plus de 30 min** : envoyer le même travail en session neuve sur le kernel de secours,
+  sans rien annuler : `python stl_factory.py relancer` (copie `build/stl-factory` vers `stl-factory-2` et
+  l'envoie). Suivre les deux (une seule boucle pour les deux kernels) ; garder celui qui démarre le premier, et prévenir l'utilisateur une fois
+  qu'il peut annuler l'autre sur kaggle.com (sinon il tournera plus tard pour rien, ~1 h 30 de quota).
+  Si c'est le secours qui tourne : `python stl_factory.py --kernel stl-factory-2 recuperer --name lot-DATE`
+  (le lendemain, les planches de la veille se récupèrent de même sur `stl-factory-2`).
+- Si le secours reste lui aussi 30 min en file : ne plus rien envoyer, attendre, prévenir l'utilisateur.
 - Suivi en arrière-plan par une boucle qui ne s'arrête que sur un état final (une erreur passagère de
   l'API, comme un 429, ne doit pas l'arrêter) :
   `while true; do s=$(kaggle kernels status yassineblhr/stl-factory 2>/dev/null | grep -o 'KernelWorkerStatus\.[A-Z_]*'); echo "$(date +%T) ${s:-inconnu}"; case "$s" in *COMPLETE*|*ERROR*|*CANCEL*) break;; esac; sleep 300; done`
@@ -44,9 +52,6 @@ rien à faire). Attendre, même plusieurs heures, puis reprendre la procédure l
 - Pas d'appels à l'API Kaggle en rafale : un seul suivi à la fois, toutes les 5 min (le 12/12, plusieurs
   suivis et diagnostics en même temps ont déclenché des erreurs 429 « Too Many Requests » pendant des minutes).
 - Noter dans le compte rendu le temps passé en file (heure d'envoi, heure de démarrage).
-- Au-delà de 6 h en file, prévenir l'utilisateur une fois, pour information (seul kaggle.com permet
-  d'annuler) ; s'il annule, renvoyer aussitôt le même kernel (`kaggle kernels push -p build/stl-factory`,
-  sans relancer `stl_factory.py lot`) ; sinon continuer d'attendre.
 
 Si la publication échoue (processus tué, code 137), le dire aussitôt.
 

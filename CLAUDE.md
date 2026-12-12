@@ -29,7 +29,8 @@ Répondre en français.
   `--style miniature` (prompt figurine + socle `add_base`, union manifold3d), `--variantes N` (planche d'images, sans 3D).
   Dans un lot, `"variantes": N` sur un élément en fait une planche à côté de la 3D des autres : la production
   quotidienne n'a qu'une session GPU (3D du jour + planches du lendemain), car les T4 de Kaggle restent parfois
-  des heures en file (`QUEUED`) le matin ; ne jamais annuler ni renvoyer un kernel en file, attendre.
+  des heures en file (`QUEUED`) alors qu'un envoi neuf part souvent en quelques minutes ; au-delà de 30 min,
+  `stl_factory.py relancer` renvoie le même travail en session neuve sur `stl-factory-2` (la CLI ne sait pas annuler).
   `--hors-ligne` (expérimental, kernels `preparer-hors-ligne` refaits le 2026-12-12) : sans Internet, modèles
   copiés sur le disque local ; pas validé de bout en bout, et il attend en file autant que le mode normal.
   `--style noel` (thème en cours depuis le 2026-12-05 : figurines de Noël, 60 mm, socle 40) ; idées dans
