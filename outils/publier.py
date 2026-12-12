@@ -39,7 +39,10 @@ def figurines(lot):
         folder = base / item['slug']
         summary = folder / 'summary.json'
         if item.get('ok') and summary.is_file():
-            yield folder, json.loads(summary.read_text())
+            data = json.loads(summary.read_text())
+            if data.get('stopped_after') == 'image':     # planche du lendemain, pas une figurine
+                continue
+            yield folder, data
 
 
 def render(stl, out_dir, size=1200):

@@ -6,10 +6,13 @@ est archivé dans `catalogue/idees-fantasy.txt`.
 
 `THEME_STYLE=noel`
 
-Procédure suivie chaque jour par la session automatique (tâche planifiée). Tout se passe dans le
-dépôt, sur la branche de travail. Durée : ~2 h 40, dont ~2 h 10 de session GPU Kaggle (environ 14 h sur le quota de 30 h par semaine).
-`DATE` = date du jour (AAAA-MM-JJ). Les commandes longues se lancent en arrière-plan et se
-suivent avec `python stl_factory.py statut` (ou les journaux : `kaggle kernels logs -f <user>/stl-factory`).
+Procédure suivie chaque jour par la session automatique (tâche planifiée à 01:37, heure de Paris).
+Tout se passe dans le dépôt, sur la branche de travail. **Une seule session GPU Kaggle par jour**
+(depuis le 2026-12-12) : la 3D des 4 figurines du jour, à partir des planches générées la veille, et
+les planches des 4 figurines du lendemain. Durée : ~2 h 15, dont ~1 h 50 de GPU (environ 13 h sur le
+quota de 30 h par semaine), plus l'attente éventuelle dans la file Kaggle.
+`DATE` = date du jour (AAAA-MM-JJ), `VEILLE` = la date de la veille. Les commandes longues se lancent
+en arrière-plan et se suivent avec `python stl_factory.py statut`.
 
 ## 0. Préparation de la session
 
@@ -25,13 +28,25 @@ corriger dans l'environnement « 3d ».
 
 ## Kaggle en file d'attente (QUEUED)
 
-Les T4 gratuits de Kaggle sont parfois saturés : un kernel peut rester `QUEUED` des heures sans erreur
-(08/12 et 09/12), alors qu'un renvoi démarre aussitôt. Si un kernel (planches ou 3D) reste `QUEUED`
-plus de 30 min, prévenir l'utilisateur tout de suite au lieu d'attendre : il l'annule sur kaggle.com
-(la CLI ne sait pas annuler), puis repousser le même kernel avec `kaggle kernels push -p build/stl-factory`,
-sans relancer `stl_factory.py lot`. Si la publication échoue (processus tué, code 137), le dire aussitôt.
+Les GPU T4 gratuits de Kaggle sont parfois tous pris : un kernel GPU reste alors `QUEUED` des heures,
+sans erreur (08/12, 09/12 ; le 12/12 de 07:00 à plus de 11:30 UTC). Ce n'est pas notre code : le 12/12,
+les kernels CPU démarraient aussitôt, un kernel GPU sans Internet (`--hors-ligne`) attendait autant que
+celui avec, et un renvoi après annulation est resté plus d'une heure en file. La nuit, la file était
+vide (lot envoyé le 12/12 à 01:13, heure de Paris : démarré sans attente), d'où la tâche à 01:37.
 
-## 1. Choisir 4 figurines
+Règle : **ne jamais annuler ni renvoyer un kernel en file** (il perdrait sa place ; l'utilisateur n'a
+rien à faire). Attendre, même plusieurs heures, puis reprendre la procédure là où elle en était.
+- Suivi en arrière-plan par une boucle qui ne s'arrête que sur un état final (une erreur passagère de
+  l'API, comme un 429, ne doit pas l'arrêter) :
+  `while true; do s=$(kaggle kernels status yassineblhr/stl-factory 2>/dev/null | grep -o 'KernelWorkerStatus\.[A-Z_]*'); echo "$(date +%T) ${s:-inconnu}"; case "$s" in *COMPLETE*|*ERROR*|*CANCEL*) break;; esac; sleep 120; done`
+- Une tâche d'arrière-plan est arrêtée au bout de 2 h : programmer aussi un rappel dans la session
+  (`send_later`, toutes les 30 min) qui vérifie l'état et relance le suivi s'il s'est arrêté.
+- Pas d'appels à l'API Kaggle en rafale (erreurs 429 « Too Many Requests »).
+- Noter dans le compte rendu le temps passé en file (heure d'envoi, heure de démarrage).
+
+Si la publication échoue (processus tué, code 137), le dire aussitôt.
+
+## 1. Historique et garde
 
 **Historique** : la référence est Kaggle, pas seulement Git (une session planifiée peut ne pas
 avoir le droit de pousser). Lister `kaggle datasets list --mine -s figurines` ; pour chaque dataset
@@ -41,42 +56,28 @@ et les considérer comme publiées (les ajouter à l'historique local).
 
 **Garde** : si le dataset `figurines-DATE` existe déjà sur Kaggle, ou si `catalogue/historique.csv`
 contient des lignes datées DATE, la production du jour est faite : ne rien lancer, le dire dans le
-compte rendu et s'arrêter.
+compte rendu et s'arrêter. Si le lot de la veille tourne encore (ou attend en file), attendre sa fin
+sans rien envoyer sur `stl-factory` : il contient les planches du jour.
 
-- Lire `catalogue/historique.csv` (déjà publiées) et `catalogue/idees.txt`.
-- Prendre 4 concepts **jamais publiés**, de **catégories différentes** (Noël : personnage,
-  crèche, animal, décoration, objet). Si la liste s'épuise, inventer des concepts du même thème et
-  les ajouter à `idees.txt`. Jamais de personnage protégé (Rudolph, Frosty, Grinch, personnages de
-  films ou de marques, Warhammer, Pokémon…).
-- **Formes élancées seulement** (finesse 1536 sur T4) : personnages ou animaux debout, membres
-  visibles, du vide autour du corps. Jamais de sujet massif et compact (maison, chalet, animal assis
-  tout rond, pile de cadeaux, tasse, lanterne) : il sature la mémoire GPU et est abandonné au bout de
-  45 min (ourson polaire et chalet du 2026-12-06).
-- Pour chacun, un prompt anglais de 30 mots maximum : le sujet, sa pose, ses accessoires.
-  Pas de mots de style (le style `THEME_STYLE` les ajoute). Préférer objets tenus près du corps,
-  formes épaisses, pas de fumée, neige qui tombe, guirlandes lumineuses ni mèches fines.
-- **Une action simple, deux mains au plus** : dire ce que fait chaque main (« holding a lantern in
-  his right hand, left hand on his hip »). Jamais deux actions qui demandent trois mains : le santon
-  du 2026-12-11 (« playing a flute with one hand and beating a drum ») est sorti avec trois bras.
-  Pas d'instrument à deux mains avec un autre objet tenu.
-- Taille et socle (`"size"`, `"socle"`) — Noël : 60 mm pour un personnage, 45–50 mm pour un animal
-  ou un petit objet, 70–80 mm pour un sapin ou une maison ; socle 40 mm (50 pour les grandes
-  pièces). Fantasy : 32 mm et socle 25 pour un humanoïde, 45–60 mm et 32–40 pour un grand.
+## 2. Les planches du jour (générées la veille)
 
-Écrire `build/jour/planches.json` :
+Les planches des 4 figurines du jour sont sorties avec le lot de la veille :
+`resultats/lot-VEILLE/<slug>/planche.png` et `variantes/graine-*.png` (les dossiers qui ont une
+`planche.png` ; les autres sont les figurines publiées la veille). Le `summary.json` de chaque
+planche donne le nom, le prompt, `size_mm` et `base_mm` de la figurine.
 
-```json
-[{"name": "Pere Noel a la hotte", "prompt": "a jolly santa claus carrying a big sack of presents over his shoulder, round belly, fur-trimmed coat, boots"},
- {"name": "Renne", "prompt": "a reindeer with large antlers and a bell collar, standing", "size": 50, "socle": 40}]
-```
+Si ces dossiers manquent en local (conteneur neuf) : `python stl_factory.py recuperer --name lot-VEILLE`
+**avant tout nouvel envoi** sur `stl-factory` (la commande prend la sortie de la dernière version).
+Après un autre envoi, prendre la version voulue : `kaggle kernels output yassineblhr/stl-factory/<version>
+-p resultats/lot-VEILLE`. Ne jamais faire d'essai sur le kernel `stl-factory` (`--kernel stl-factory-essai`).
 
-## 2. Planches de variantes (~15 min)
+Pas de planches de la veille (premier jour, lot de la veille en échec) : choisir les 4 figurines du
+jour comme à la section 4, les écrire dans `build/jour/planches.json` (sans `"variantes"`), puis lancer
+d'abord les planches seules ; deux sessions GPU ce jour-là, planches dans `resultats/planches-DATE` :
 
 ```bash
-python stl_factory.py lot build/jour/planches.json --name planches-DATE --variantes 6 --style noel
+python stl_factory.py lot build/jour/planches.json --name planches-DATE --variantes 6 --style noel --no-wait
 ```
-
-Résultat : `resultats/planches-DATE/<slug>/planche.png` et `variantes/graine-*.png`.
 
 ## 3. Choisir la meilleure variante de chaque figurine
 
@@ -94,17 +95,50 @@ d'anatomie = variante rejetée, même si elle est la plus belle. Critères, dans
    (SDXL en dessine souvent un malgré le négatif ; il se retrouve alors sur notre socle rond).
 
 Si aucune variante n'est correcte, écarter la figurine du jour (3 au lieu de 4, le noter).
-Écrire `build/jour/3d.json` avec le chemin absolu de l'image choisie et les mêmes `size`/`socle` :
+Commencer `build/jour/lot.json` par la 3D du jour : chemin absolu de l'image choisie, et `size`/`socle`
+de la planche (`size_mm`/`base_mm` de son `summary.json`) quand ils diffèrent du défaut du style :
 
 ```json
-[{"name": "Gobelin archer", "image": "/home/user/3d/resultats/planches-DATE/gobelin-archer/variantes/graine-44.png", "seed": 44}]
+[{"name": "Gobelin archer", "image": "/home/user/3d/resultats/lot-VEILLE/gobelin-archer/variantes/graine-44.png", "seed": 44},
 ```
 
-## 4. 3D, réparation, socle (~1 h 30)
+## 4. Choisir les 4 figurines du lendemain
+
+- Lire `catalogue/historique.csv` (déjà publiées) et `catalogue/idees.txt`.
+- Prendre 4 concepts **jamais publiés**, ni parmi les figurines du jour, de **catégories différentes**
+  (Noël : personnage, crèche, animal, décoration, objet). Si la liste s'épuise, inventer des concepts
+  du même thème et les ajouter à `idees.txt`. Jamais de personnage protégé (Rudolph, Frosty, Grinch,
+  personnages de films ou de marques, Warhammer, Pokémon…).
+- **Formes élancées seulement** (finesse 1536 sur T4) : personnages ou animaux debout, membres
+  visibles, du vide autour du corps. Jamais de sujet massif et compact (maison, chalet, animal assis
+  tout rond, pile de cadeaux, tasse, lanterne) : il sature la mémoire GPU et est abandonné au bout de
+  45 min (ourson polaire et chalet du 2026-12-06).
+- Pour chacun, un prompt anglais de 30 mots maximum : le sujet, sa pose, ses accessoires.
+  Pas de mots de style (le style `THEME_STYLE` les ajoute). Préférer objets tenus près du corps,
+  formes épaisses, pas de fumée, neige qui tombe, guirlandes lumineuses ni mèches fines.
+- **Une action simple, deux mains au plus** : dire ce que fait chaque main (« holding a lantern in
+  his right hand, left hand on his hip »). Jamais deux actions qui demandent trois mains : le santon
+  du 2026-12-11 (« playing a flute with one hand and beating a drum ») est sorti avec trois bras.
+  Pas d'instrument à deux mains avec un autre objet tenu.
+- Taille et socle (`"size"`, `"socle"`) — Noël : 60 mm pour un personnage, 45–50 mm pour un animal
+  ou un petit objet, 70–80 mm pour un sapin ou une maison ; socle 40 mm (50 pour les grandes
+  pièces). Fantasy : 32 mm et socle 25 pour un humanoïde, 45–60 mm et 32–40 pour un grand.
+
+Finir `build/jour/lot.json` par leurs planches (`"variantes": 6`) :
+
+```json
+ {"name": "Pere Noel a la hotte", "prompt": "a jolly santa claus carrying a big sack of presents over his shoulder, round belly, fur-trimmed coat, boots", "variantes": 6},
+ {"name": "Renne", "prompt": "a reindeer with large antlers and a bell collar, standing", "size": 50, "socle": 40, "variantes": 6}]
+```
+
+## 5. Le lot du jour : 3D du jour et planches du lendemain (~1 h 45)
 
 ```bash
-python stl_factory.py lot build/jour/3d.json --name lot-DATE --finesse 1536 --style noel
+python stl_factory.py lot build/jour/lot.json --name lot-DATE --finesse 1536 --style noel --no-wait
 ```
+
+Une seule session GPU : la 3D des figurines du jour d'abord, puis les planches du lendemain
+(~15 min). Résultat : `resultats/lot-DATE/<slug>/` pour chaque figurine et chaque planche.
 
 Finesse 1536 : barbes, gravures et textures nettement plus fines qu'en 1024 (comparaison du
 2026-11-24), ~17 min par figurine, 7,9 Go de GPU.
@@ -146,18 +180,21 @@ Vérifier pour chaque figurine `repair_report.json` : statut `TOPOLOGY_AND_SAMPL
 retirés : une poussière isolée à 21 mm du corps bloquait le harfang du 2026-12-11). Une figurine en échec n'est pas publiée (la signaler dans le compte rendu) ;
 une figurine abandonnée faute de mémoire en 1536 n'est pas refaite en 1024.
 
-## 5. Descriptions de vente
+## 6. Descriptions de vente
 
 Pour chaque figurine réussie, écrire `resultats/lot-DATE/<slug>.description.txt` : 3 à 5 phrases
 en français, vivantes, pour une fiche produit (qui est le personnage, son allure, son usage :
 décoration de Noël, crèche, cadeau, objet à peindre ; en partie de jeu pour le thème fantasy),
 sans promesse invérifiable (« testée à l'impression » est faux).
 
-## 6. Publication sur Kaggle
+## 7. Publication sur Kaggle
 
 ```bash
-python outils/publier.py resultats/lot-DATE --date DATE --planches resultats/planches-DATE --user yassineblhr
+python outils/publier.py resultats/lot-DATE --date DATE --planches resultats/lot-VEILLE --user yassineblhr
 ```
+
+(`--planches resultats/planches-DATE` les jours où les planches ont été faites à part.) Les planches
+du lendemain, dans le même lot, sont ignorées.
 
 Crée le dataset privé `yassineblhr/figurines-DATE` (STL avec et sans socle, 4 rendus, fiche,
 image d'origine, planche, carte de fragilité) et ajoute les lignes à `catalogue/historique.csv`.
@@ -166,7 +203,7 @@ dans la fiche et `index.json`, carte `<slug>__fragilite.png` (orange 0,5 à 0,8 
 0,5 mm). Un STL creux n'est pas publié. Regarder au moins un rendu et la carte de fragilité par
 figurine avant de conclure, et citer les verdicts dans le compte rendu.
 
-## 7. Historique dans Git
+## 8. Historique dans Git
 
 ```bash
 git add catalogue/historique.csv catalogue/idees.txt
@@ -177,7 +214,8 @@ git push -u origin claude/lucid-turing-9tgcqa
 Seuls ces petits fichiers vont dans Git ; les STL et images restent sur Kaggle. Si le push est
 refusé (403), le signaler sans s'y attarder : l'historique de référence est sur Kaggle (index.json).
 
-## 8. Compte rendu
+## 9. Compte rendu
 
 Message final : les figurines publiées (nom, hauteur, lien du dataset), celles écartées et
-pourquoi, le temps GPU consommé, et une planche des rendus de face.
+pourquoi, le temps GPU consommé, le temps passé en file Kaggle, les 4 figurines prévues pour le
+lendemain, et une planche des rendus de face.

@@ -192,6 +192,10 @@ def run_batch(args, user, kernel_id):
             images[f'{slug}.png'] = image
         else:
             job.update(mode='text', prompt=item['prompt'])
+            if int(item.get('variantes', 1)) > 1:
+                # Planche seule dans un lot 3D : les planches du lendemain partent avec la 3D du jour
+                # (une seule session GPU par jour, donc une seule attente dans la file Kaggle).
+                job.update(variants=int(item['variantes']), stop_after='image')
         batch.append(job)
     if images and args.variantes > 1:
         sys.exit('--variantes ne sert qu\'avec des prompts texte')
