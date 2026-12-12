@@ -213,6 +213,12 @@ def install(with_trellis=True):
         started = time.monotonic()
         run(['tar', '-xPf', ENV_TAR])               # chemins absolus : venv, TRELLIS.2, Python uv
         print(f'Environnement extrait en {time.monotonic() - started:.0f} s', flush=True)
+        built = json.loads((ROOT / 'env.json').read_text()) if (ROOT / 'env.json').is_file() else None
+        if built is None:
+            print('ATTENTION : archive sans env.json (avant le 2026-12-12), paquets non verifies', flush=True)
+        elif built != env_fingerprint():
+            raise RuntimeError('Environnement hors ligne perime (paquets ou revision TRELLIS.2 changes) : '
+                               'relancer python stl_factory.py preparer-hors-ligne')
         copy_models(with_trellis)
     else:
         ROOT.mkdir(parents=True, exist_ok=True)
@@ -264,6 +270,11 @@ def copy_models(with_trellis=True):
            mb_per_s=round(total / 1e6 / seconds))
 
 
+def env_fingerprint():
+    """Ce qui definit le venv : un mode hors ligne dont l'archive differe s'arrete (archive perimee)."""
+    return dict(torch=TORCH_PACKAGES, pip=PIP_PACKAGES, revision=REVISION)
+
+
 def prepare_env():
     """Kernel CPU avec Internet : construit le venv et TRELLIS.2, archive pour le mode hors ligne."""
     install(with_trellis=False)
@@ -272,8 +283,9 @@ def prepare_env():
     run(['git', 'checkout', '-q', REVISION], cwd=repo)
     uv_python = subprocess.run([sys.executable, '-m', 'uv', 'python', 'dir'], capture_output=True,
                                text=True, check=True).stdout.strip()
+    (ROOT / 'env.json').write_text(json.dumps(env_fingerprint()))
     target = pathlib.Path('/kaggle/working/stl-factory-env.tar')
-    run(['tar', '-cPf', target, ROOT / 'venv', repo, uv_python])
+    run(['tar', '-cPf', target, ROOT / 'venv', repo, uv_python, ROOT / 'env.json'])
     check = subprocess.run([ROOT / 'venv/bin/python', '-c',
                             'import torch, diffusers, transformers, trimesh, manifold3d, utils3d; '
                             'print(torch.__version__, torch.version.cuda)'],
