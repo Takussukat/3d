@@ -49,6 +49,10 @@ DEFAULTS = dict(
     style='objet',               # 'objet' ou 'miniature' (voir STYLES)
     base_mm=None,                # diametre du socle rond ; None = valeur du style, 0 = sans socle
     variants=1,                  # > 1 : N images (graines seed, seed+1...) + planche, sans 3D
+    argile=False,                # passe argile : reference regeneree en argile grise (meme forme, sans peinture)
+    argile_force=0.75,           # force img2img de la passe argile (plus haut = moins de peinture, forme moins fidele)
+    argile_controle=0.7,         # poids de la profondeur (ControlNet) qui tient la forme
+    argile_essais=[],            # forces supplementaires, images gardees pour comparaison seulement
 )
 JOB = {**DEFAULTS, **JOB, **json.loads(os.environ.get('STL_JOB', '{}'))}
 
@@ -167,6 +171,14 @@ STYLES['noel'] = dict(
               'floating particles, snowfall, smoke, glowing lights, transparent, painted colors, photo, '
               'text, watermark, blurry, lowres, deformed hands, extra limbs, extra arms, extra hands, '
               'harsh shadows'))
+# Essai du 2026-12-12 : la matiere en tete du prompt (SDXL pese plus les premiers mots) ; sur 120 variantes
+# du style noel, 4 sur 10 seulement sortaient vraiment grises, et la peinture devient un faux relief
+# (transfer_image_details : le clair fait une bosse, le fonce un creux).
+STYLES['noel-gris'] = dict(
+    STYLES['noel'], prefix='unpainted grey resin figurine of a ',
+    suffix=(', christmas collectible, monochrome grey, charming stylized proportions, bold silhouette, '
+            'crisp sculpted details, full body, front view, centered, plain grey background, studio lighting'),
+    negative=STYLES['noel']['negative'] + ', colorful, red, green, gold')
 if JOB['style'] not in STYLES:
     raise ValueError(f"style inconnu : {JOB['style']} (choix : {', '.join(STYLES)})")
 STYLE = STYLES[JOB['style']]
@@ -334,8 +346,8 @@ def bootstrap():
             raise ValueError(f"mode inconnu : {job['mode']}")
         if job['mode'] == 'text' and not job['prompt']:
             raise ValueError(f"Mode texte sans prompt : {job.get('name')}")
-        if image_only(job) and job['mode'] != 'text':
-            raise ValueError("stop_after='image' / variantes n'ont de sens qu'en mode texte")
+        if job['mode'] != 'text' and (int(job['variants']) > 1 or (image_only(job) and not job['argile'])):
+            raise ValueError("variantes, ou stop_after='image' sans argile : seulement en mode texte")
     images_only = all(image_only(job) for job in jobs)
     if not images_only:
         encoder_folder()
@@ -371,8 +383,12 @@ def run_job():
         if len(found) != 1:
             raise RuntimeError(f'Mode image : attendu un seul {name}, trouve {found}')
         shutil.copy(found[0], REFERENCE)
+    clay = bool(JOB['argile']) and int(JOB['variants']) <= 1      # une seule image de reference
     if image_only(JOB):
-        run([python, '-u', me], env=dict(env, STL_STAGE='image'), timeout=1800)
+        if JOB['mode'] == 'text':
+            run([python, '-u', me], env=dict(env, STL_STAGE='image'), timeout=1800)
+        if clay:
+            run([python, '-u', me], env=dict(env, STL_STAGE='argile'), timeout=1800)
         record('finished', file='summary.json', stopped_after='image',
                variants=int(JOB['variants']),
                files=sorted(p.name for p in OUT.iterdir() if p.is_file()),
@@ -380,6 +396,8 @@ def run_job():
         return
     if JOB['mode'] == 'text':
         run([python, '-u', me], env=dict(env, STL_STAGE='image'), timeout=1800)
+    if clay:
+        run([python, '-u', me], env=dict(env, STL_STAGE='argile'), timeout=1800)
     # Une forme massive (ourson polaire, chalet du 2026-12-06) peut saturer les 16 Go du T4 en 1536 ou
     # ramper pendant des heures avant d'echouer. Choix du 2026-12-07 : pas de repli en 1024, la figurine
     # est abandonnee (le lot continue) ; limite de 45 min pour ne pas bruler le quota GPU.
@@ -420,7 +438,7 @@ def make_image():
     faulthandler.cancel_dump_traceback_later()
     models_seconds = round(time.monotonic() - loading)
     pipe.enable_vae_slicing()
-    prompt = JOB['prompt'].strip().rstrip('.') + STYLE['suffix']
+    prompt = STYLE.get('prefix', '') + JOB['prompt'].strip().rstrip('.') + STYLE['suffix']
     tokens = len(pipe.tokenizer(prompt)['input_ids']) - 2
     if tokens > 75:
         print(f'ATTENTION : prompt de {tokens} tokens, SDXL ignore tout apres le 75e', flush=True)
@@ -465,6 +483,90 @@ def contact_sheet(images, seeds, thumb=512):
         sheet.paste(image.convert('RGB').resize((thumb, thumb)), (x, y + 48))
         draw.text((x + 12, y + 6), f'graine {seed}', fill='black', font=font)
     return sheet
+
+
+# --------------------------------------------------------------------------- etape argile (essai)
+
+CLAY_DEPTH = 'depth-anything/Depth-Anything-V2-Small-hf'     # licence Apache-2.0 (version Small seulement)
+CLAY_CONTROLNET = 'diffusers/controlnet-depth-sdxl-1.0'      # licence OpenRAIL++, comme SDXL
+COLOR_WORDS = re.compile(r'\b(red|green|blue|yellow|orange|purple|pink|white|black|brown|golden|gold|'
+                         r'silver|grey|gray|colou?rful|painted)\b\s*', re.I)
+
+
+def saturation(image):
+    """Saturation moyenne de l'objet (pixels loin de la couleur des coins) : ~0 gris, ~0,3 peint."""
+    import numpy as np
+    small = image.convert('RGB').resize((256, 256))
+    rgb = np.asarray(small, dtype=np.float32)
+    corners = np.concatenate([rgb[:8, :8], rgb[:8, -8:], rgb[-8:, :8], rgb[-8:, -8:]]).reshape(-1, 3)
+    mask = np.linalg.norm(rgb - corners.mean(0), axis=2) > 40
+    hsv = np.asarray(small.convert('HSV'), dtype=np.float32)
+    return round(float(hsv[..., 1][mask].mean() / 255), 3) if mask.any() else 0.0
+
+
+def make_clay():
+    """Passe argile : l'image de reference est regeneree en argile grise, meme forme, sans peinture.
+    Profondeur estimee (Depth Anything V2 Small), puis SDXL img2img guide par cette profondeur
+    (ControlNet) : la peinture (damier, taches, galons) ne devient plus un faux relief dans
+    transfer_image_details. L'image peinte est gardee dans reference-peinte.png."""
+    import numpy as np
+    import torch
+    from PIL import Image
+    from diffusers import AutoencoderKL, ControlNetModel, StableDiffusionXLControlNetImg2ImgPipeline
+    from transformers import AutoImageProcessor, AutoModelForDepthEstimation
+
+    record('clay_pass')
+    source = Image.open(REFERENCE).convert('RGB').resize((1024, 1024), Image.LANCZOS)
+    source.save(OUT / 'reference-peinte.png')
+    processor = AutoImageProcessor.from_pretrained(model_path(CLAY_DEPTH))
+    estimator = AutoModelForDepthEstimation.from_pretrained(model_path(CLAY_DEPTH)).to('cuda')
+    with torch.no_grad():
+        depth = estimator(**processor(images=source, return_tensors='pt').to('cuda')).predicted_depth
+    depth = torch.nn.functional.interpolate(depth[:, None].float(), size=(1024, 1024), mode='bicubic',
+                                            align_corners=False)[0, 0]
+    depth = ((depth - depth.min()) / (depth.max() - depth.min() + 1e-6)).clamp(0, 1).cpu().numpy()
+    control = Image.fromarray((np.stack([depth] * 3, -1) * 255).astype(np.uint8))
+    control.save(OUT / 'argile-profondeur.png')
+    del estimator
+    torch.cuda.empty_cache()
+
+    dtype = torch.float16
+    try:
+        controlnet = ControlNetModel.from_pretrained(model_path(CLAY_CONTROLNET), torch_dtype=dtype,
+                                                     variant='fp16', use_safetensors=True)
+    except (OSError, ValueError):
+        controlnet = ControlNetModel.from_pretrained(model_path(CLAY_CONTROLNET), torch_dtype=dtype,
+                                                     use_safetensors=True)
+    vae = AutoencoderKL.from_pretrained(model_path('madebyollin/sdxl-vae-fp16-fix'), torch_dtype=dtype)
+    kwargs = dict(controlnet=controlnet, vae=vae, torch_dtype=dtype, use_safetensors=True)
+    try:
+        pipe = StableDiffusionXLControlNetImg2ImgPipeline.from_pretrained(
+            model_path(JOB['image_model']), variant='fp16', **kwargs)
+    except (OSError, ValueError):
+        pipe = StableDiffusionXLControlNetImg2ImgPipeline.from_pretrained(model_path(JOB['image_model']), **kwargs)
+    pipe.to('cuda')
+    pipe.enable_vae_slicing()
+    subject = COLOR_WORDS.sub('', (JOB['prompt'] or 'christmas figurine').strip().rstrip('.'))
+    prompt = (f'unpainted grey clay sculpture of {subject}, monochrome matte grey material, '
+              'crisp sculpted details, soft studio lighting, plain grey background')
+    negative = ('color, colorful, painted, paint, red, green, blue, yellow, gold, glossy, shiny, text, '
+                'watermark, blurry, lowres, deformed, extra limbs, extra arms')
+    tokens = len(pipe.tokenizer(prompt)['input_ids']) - 2
+    forces = [float(JOB['argile_force'])] + [float(s) for s in JOB['argile_essais']]
+    results = {}
+    for strength in forces:
+        generator = torch.Generator('cuda').manual_seed(int(JOB['seed']))
+        image = pipe(prompt=prompt, negative_prompt=negative, image=source, control_image=control,
+                     strength=strength, controlnet_conditioning_scale=float(JOB['argile_controle']),
+                     num_inference_steps=int(JOB['image_steps']), guidance_scale=6.0,
+                     generator=generator).images[0]
+        if np.asarray(image).max() < 10:
+            raise RuntimeError(f'Passe argile : image noire (force {strength:g}, probablement des NaN)')
+        image.save(OUT / f'argile-{strength:g}.png')
+        results[f'{strength:g}'] = saturation(image)
+    shutil.copy(OUT / f'argile-{forces[0]:g}.png', REFERENCE)
+    record('clay_ready', clay_prompt=prompt, clay_tokens=tokens, saturation_peinte=saturation(source),
+           saturation_argile=results, force=forces[0], controle=float(JOB['argile_controle']))
 
 
 # --------------------------------------------------------------------------- etape TRELLIS.2
@@ -1758,7 +1860,7 @@ def add_base(figure, diameter, height=3.2, bevel=0.8, sink=0.6):
 
 # --------------------------------------------------------------------------- point d'entree
 
-STAGES = dict(job=run_job, image=make_image, infer=infer, repair=repair)
+STAGES = dict(job=run_job, image=make_image, argile=make_clay, infer=infer, repair=repair)
 
 if __name__ == '__main__':
     stage = os.environ.get('STL_STAGE')

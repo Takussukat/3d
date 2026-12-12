@@ -22,7 +22,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 KERNEL_SOURCE = HERE / 'kernel' / 'main.py'
 MARKER = '# @@JOB@@'
 # Kernels de preparation du mode hors ligne (sorties montees dans le kernel principal).
-DEFAULT_SIZE = {'miniature': 32.0, 'noel': 60.0}   # hauteur par defaut (mm), socle non compris
+DEFAULT_SIZE = {'miniature': 32.0, 'noel': 60.0, 'noel-gris': 60.0}   # hauteur par defaut (mm), socle non compris
 OFFLINE_KERNELS = {'prepare_env': 'stl-factory-env', 'prepare_models': 'stl-factory-models'}
 
 
@@ -181,15 +181,20 @@ def run_batch(args, user, kernel_id):
     for item in items:
         slug = slug_of(argparse.Namespace(name=item['name'], source=None))
         job = dict(name=item['name'], seed=item.get('seed', 42))
-        for key, field in (('size', 'size_mm'), ('socle', 'base_mm')):
+        for key, field in (('size', 'size_mm'), ('socle', 'base_mm'), ('style', 'style'), ('argile', 'argile'),
+                           ('argile_essais', 'argile_essais')):
             if key in item:
                 job[field] = item[key]
+        if item.get('jusqua') == 'image':        # passe argile seule, sans 3D (essais)
+            job['stop_after'] = 'image'
         if 'image' in item:
             image = (args.fichier.parent / item['image']).expanduser()
             if not image.is_file():
                 sys.exit(f'Image introuvable : {image}')
             job.update(mode='image', input_image=f'{slug}.png')
             images[f'{slug}.png'] = image
+            if item.get('prompt'):               # pour la passe argile et la fiche publiee
+                job['prompt'] = item['prompt']
         else:
             job.update(mode='text', prompt=item['prompt'])
             if int(item.get('variantes', 1)) > 1:
@@ -248,7 +253,7 @@ def main():
         p.add_argument('--size', type=float,
                        help='plus grande dimension en mm, socle non compris '
                             '(defaut : 32 en miniature, 100 sinon)')
-        p.add_argument('--style', choices=['objet', 'miniature', 'noel'], default='objet',
+        p.add_argument('--style', choices=['objet', 'miniature', 'noel', 'noel-gris'], default='objet',
                        help='miniature : prompt figurine de jeu + socle rond')
         p.add_argument('--socle', type=float,
                        help='diametre du socle en mm, 0 = sans (defaut : 25 en miniature)')
@@ -281,7 +286,7 @@ def main():
                    help='liste JSON de {"name", "prompt"} ou {"name", "image"}, '
                         'avec en option "seed", "size", "socle" par figurine')
     p.add_argument('--name', required=True, help='nom du lot (dossier de resultats)')
-    p.add_argument('--style', choices=['objet', 'miniature', 'noel'], default='miniature')
+    p.add_argument('--style', choices=['objet', 'miniature', 'noel', 'noel-gris'], default='miniature')
     p.add_argument('--size', type=float, help='hauteur par defaut (32 en miniature)')
     p.add_argument('--socle', type=float, help='diametre du socle par defaut')
     p.add_argument('--variantes', type=int, default=1, help='N > 1 : planches seulement, sans 3D')
