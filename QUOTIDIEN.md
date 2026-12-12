@@ -43,6 +43,9 @@ rien à faire). Attendre, même plusieurs heures, puis reprendre la procédure l
   (`send_later`, toutes les 30 min) qui vérifie l'état et relance le suivi s'il s'est arrêté.
 - Pas d'appels à l'API Kaggle en rafale (erreurs 429 « Too Many Requests »).
 - Noter dans le compte rendu le temps passé en file (heure d'envoi, heure de démarrage).
+- Au-delà de 6 h en file, prévenir l'utilisateur une fois, pour information (seul kaggle.com permet
+  d'annuler) ; s'il annule, renvoyer aussitôt le même kernel (`kaggle kernels push -p build/stl-factory`,
+  sans relancer `stl_factory.py lot`) ; sinon continuer d'attendre.
 
 Si la publication échoue (processus tué, code 137), le dire aussitôt.
 
