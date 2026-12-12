@@ -397,7 +397,11 @@ def run_job():
     if JOB['mode'] == 'text':
         run([python, '-u', me], env=dict(env, STL_STAGE='image'), timeout=1800)
     if clay:
-        run([python, '-u', me], env=dict(env, STL_STAGE='argile'), timeout=1800)
+        try:                                     # essai : un echec garde l'image d'origine
+            run([python, '-u', me], env=dict(env, STL_STAGE='argile'), timeout=1800)
+        except subprocess.SubprocessError as exc:
+            (OUT / 'argile_failed.txt').write_text(f'{exc}\nImage de reference d\'origine gardee.')
+            print('Passe argile echouee ; image d\'origine gardee.', flush=True)
     # Une forme massive (ourson polaire, chalet du 2026-12-06) peut saturer les 16 Go du T4 en 1536 ou
     # ramper pendant des heures avant d'echouer. Choix du 2026-12-07 : pas de repli en 1024, la figurine
     # est abandonnee (le lot continue) ; limite de 45 min pour ne pas bruler le quota GPU.

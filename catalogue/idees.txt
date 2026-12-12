@@ -57,3 +57,4 @@ animal | young fawn standing on four slender legs, white spots on its back, smal
 objet | wooden toy jester puppet standing, both arms raised, three-pointed hat with round bells, curled shoes
 animal | young husky dog standing on four legs, red knitted scarf around its neck, curled tail, ears up, head turned
 objet | victorian porcelain doll standing, long ruffled dress, lace collar, bonnet, holding a small teddy bear against her chest with both hands
+objet | carousel horse on a twisted pole, prancing with front legs raised, ornate saddle and bridle, flowing mane and tail
