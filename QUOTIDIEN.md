@@ -38,10 +38,11 @@ Règle : **ne jamais annuler ni renvoyer un kernel en file** (il perdrait sa pla
 rien à faire). Attendre, même plusieurs heures, puis reprendre la procédure là où elle en était.
 - Suivi en arrière-plan par une boucle qui ne s'arrête que sur un état final (une erreur passagère de
   l'API, comme un 429, ne doit pas l'arrêter) :
-  `while true; do s=$(kaggle kernels status yassineblhr/stl-factory 2>/dev/null | grep -o 'KernelWorkerStatus\.[A-Z_]*'); echo "$(date +%T) ${s:-inconnu}"; case "$s" in *COMPLETE*|*ERROR*|*CANCEL*) break;; esac; sleep 120; done`
+  `while true; do s=$(kaggle kernels status yassineblhr/stl-factory 2>/dev/null | grep -o 'KernelWorkerStatus\.[A-Z_]*'); echo "$(date +%T) ${s:-inconnu}"; case "$s" in *COMPLETE*|*ERROR*|*CANCEL*) break;; esac; sleep 300; done`
 - Une tâche d'arrière-plan est arrêtée au bout de 2 h : programmer aussi un rappel dans la session
   (`send_later`, toutes les 30 min) qui vérifie l'état et relance le suivi s'il s'est arrêté.
-- Pas d'appels à l'API Kaggle en rafale (erreurs 429 « Too Many Requests »).
+- Pas d'appels à l'API Kaggle en rafale : un seul suivi à la fois, toutes les 5 min (le 12/12, plusieurs
+  suivis et diagnostics en même temps ont déclenché des erreurs 429 « Too Many Requests » pendant des minutes).
 - Noter dans le compte rendu le temps passé en file (heure d'envoi, heure de démarrage).
 - Au-delà de 6 h en file, prévenir l'utilisateur une fois, pour information (seul kaggle.com permet
   d'annuler) ; s'il annule, renvoyer aussitôt le même kernel (`kaggle kernels push -p build/stl-factory`,
