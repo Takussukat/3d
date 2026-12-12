@@ -1135,30 +1135,34 @@ def fill_enclosed(wall, outside, tau=0.85, thin_vox=4.5, min_thin=0.5, band=3):
                         best_rejected_ratio=round(float(rejected.max()), 3) if len(rejected) else None)
 
 
-def thicken_sheets(outside, thin, radius, min_voxels=200):
-    """Feuilles et tiges plus fines que ~2 x `thin` voxels (voiles de tutu, bords de cape, plumet) :
-    leur plan median (maximum local de la profondeur, au plus `thin`) est epaissi a `radius` voxels
-    de part et d'autre. Les details d'un volume epais ne bougent pas : leur profondeur croit vers
-    l'interieur, ce ne sont pas des maxima locaux. Renvoie les voxels d'air a remplir."""
+def thicken_sheets(outside, thin, radius, gap=3, min_voxels=50):
+    """Feuilles et tiges plus fines que ~2 x `thin` voxels (voiles de tutu, bords de cape, plumet),
+    epaissies de `radius` voxels de part et d'autre. Feuille = matiere a plus de `gap` voxels de tout
+    coeur epais (profondeur > thin) : la pellicule d'un volume epais (aretes, details sculptes, a
+    moins de `gap` voxels de son coeur) ne bouge pas. Le plan median des voiles du tutu, morcele sur
+    la grille, n'en couvrait que la moitie ; ce critere 81 %, pour 0 a 0,5 % de volume ajoute aux
+    figurines saines (Pere Noel, soldat). Renvoie les voxels d'air a remplir."""
     import numpy as np
     from scipy import ndimage
     material = ~outside
-    depth = ndimage.distance_transform_edt(material).astype(np.float32)
-    ridge = material & (depth <= thin) & (depth >= ndimage.maximum_filter(depth, size=3))
-    del depth, material
-    labels, count = ndimage.label(ridge, structure=np.ones((3, 3, 3), bool))
+    core = ndimage.distance_transform_edt(material) > thin
+    sheets = material & (ndimage.distance_transform_edt(~core) > gap)
+    del material, core
+    labels, count = ndimage.label(sheets, structure=np.ones((3, 3, 3), bool))
     keep = np.bincount(labels.ravel()) >= min_voxels    # pas les grains isoles
     keep[0] = False
-    ridge = keep[labels]
+    sheets = keep[labels]
     del labels
-    if not ridge.any():
+    if not sheets.any():
         return np.zeros_like(outside), dict(sheet_voxels=0)
-    lo = np.maximum(np.argwhere(ridge).min(0) - int(radius) - 2, 0)
-    hi = np.argwhere(ridge).max(0) + int(radius) + 3
+    where = np.argwhere(sheets)
+    lo = np.maximum(where.min(0) - int(radius) - 2, 0)
+    hi = where.max(0) + int(radius) + 3
+    del where
     box = tuple(slice(a, b) for a, b in zip(lo, hi))
     add = np.zeros_like(outside)
-    add[box] = (ndimage.distance_transform_edt(~ridge[box]) <= radius) & outside[box]
-    return add, dict(sheet_voxels=int(ridge.sum()), added_voxels=int(add.sum()))
+    add[box] = (ndimage.distance_transform_edt(~sheets[box]) <= radius) & outside[box]
+    return add, dict(sheet_voxels=int(sheets.sum()), added_voxels=int(add.sum()))
 
 
 def rasterize_surface(vertices, faces, origin, pitch, shape, chunk=500_000):
