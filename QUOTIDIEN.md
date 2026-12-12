@@ -9,8 +9,8 @@ est archivé dans `catalogue/idees-fantasy.txt`.
 Procédure suivie chaque jour par la session automatique (tâche planifiée à 01:37, heure de Paris).
 Tout se passe dans le dépôt, sur la branche de travail. **Une seule session GPU Kaggle par jour**
 (depuis le 2026-12-12) : la 3D des 4 figurines du jour, à partir des planches générées la veille, et
-les planches des 4 figurines du lendemain. Durée : ~2 h 15, dont ~1 h 50 de GPU (environ 13 h sur le
-quota de 30 h par semaine), plus l'attente éventuelle dans la file Kaggle.
+les planches des 4 figurines du lendemain. Durée : ~2 h, dont ~1 h 30 de GPU (mesuré le 2026-12-12 :
+1 h 29, soit ~10 h sur le quota de 30 h par semaine), plus l'attente éventuelle dans la file Kaggle.
 `DATE` = date du jour (AAAA-MM-JJ), `VEILLE` = la date de la veille. Les commandes longues se lancent
 en arrière-plan et se suivent avec `python stl_factory.py statut`.
 
@@ -142,6 +142,9 @@ python stl_factory.py lot build/jour/lot.json --name lot-DATE --finesse 1536 --s
 
 Une seule session GPU : la 3D des figurines du jour d'abord, puis les planches du lendemain
 (~15 min). Résultat : `resultats/lot-DATE/<slug>/` pour chaque figurine et chaque planche.
+Si `recuperer` s'arrête sur une erreur 502 de Kaggle (téléchargement coupé, dossiers manquants),
+relancer la même commande : elle reprend (`kaggle kernels output yassineblhr/stl-factory -p resultats/lot-DATE`)
+jusqu'à ce que chaque dossier du lot soit complet (le 12/12 : un seul essai de plus).
 
 Finesse 1536 : barbes, gravures et textures nettement plus fines qu'en 1024 (comparaison du
 2026-11-24), ~17 min par figurine, 7,9 Go de GPU.
