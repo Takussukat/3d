@@ -6,6 +6,7 @@ Chaque etape tourne dans son propre processus pour liberer la memoire GPU :
   infer     : image -> maillage (TRELLIS.2, cascade 512 -> 1024) -> STL brut
   repair    : nettoyage CuMesh + controle de derive -> STL repare
 """
+import faulthandler
 import gc
 import inspect
 import json
@@ -99,15 +100,26 @@ ENV_TAR = next(pathlib.Path('/kaggle/input').rglob('stl-factory-env.tar'), None)
     if pathlib.Path('/kaggle/input').is_dir() else None
 MODELS_DIR = next((p.parent for p in pathlib.Path('/kaggle/input').rglob('offline-models.json')), None) \
     if pathlib.Path('/kaggle/input').is_dir() else None
+LOCAL_MODELS = ROOT / 'models'             # copie locale des modeles hors ligne (voir copy_models)
 if MODELS_DIR:
     os.environ.update(HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1')
 
 
 def model_path(repo):
-    """Dossier local du modele en mode hors ligne, sinon l'identifiant Hugging Face."""
-    if MODELS_DIR and (MODELS_DIR / repo).is_dir():
-        return str(MODELS_DIR / repo)
+    """Dossier du modele en mode hors ligne (la copie locale si elle est complete, sinon l'entree
+    Kaggle), sinon l'identifiant Hugging Face."""
+    if MODELS_DIR:
+        for base in (LOCAL_MODELS, MODELS_DIR):
+            if (base / 'offline-models.json').is_file() and (base / repo).is_dir():
+                return str(base / repo)
     return repo
+
+
+def watch_loading(seconds=300):
+    """Ecrit la pile de chaque thread dans le journal toutes les 5 min tant que le chargement dure
+    (annule par faulthandler.cancel_dump_traceback_later) : si une etape cale, comme le mode hors
+    ligne au chargement des modeles le 2026-11-24 (cause non trouvee), le journal montre ou."""
+    faulthandler.dump_traceback_later(seconds, repeat=True)
 
 OUT = pathlib.Path('/kaggle/working') / SLUG
 OUT.mkdir(parents=True, exist_ok=True)
@@ -198,7 +210,10 @@ def install(with_trellis=True):
     repo = ROOT / 'TRELLIS.2'
     if ENV_TAR:
         record('installing_offline', env_tar=str(ENV_TAR), models=str(MODELS_DIR))
+        started = time.monotonic()
         run(['tar', '-xPf', ENV_TAR])               # chemins absolus : venv, TRELLIS.2, Python uv
+        print(f'Environnement extrait en {time.monotonic() - started:.0f} s', flush=True)
+        copy_models(with_trellis)
     else:
         ROOT.mkdir(parents=True, exist_ok=True)
         run([sys.executable, '-m', 'pip', 'install', '-q', 'uv'])
@@ -219,6 +234,34 @@ def install(with_trellis=True):
         run(['git', 'checkout', '-q', REVISION], cwd=repo)
         env['PYTHONPATH'] = str(repo)
     return python, env
+
+
+def copy_models(with_trellis=True):
+    """Hors ligne : copie les modeles de l'entree Kaggle vers le disque local, comme le cache Hugging
+    Face du mode en ligne. Les charger directement depuis /kaggle/input (fichiers projetes en memoire,
+    relus a chaque travail du lot) etait la principale difference avec le mode en ligne quand le
+    chargement calait (2026-11-24). Planches seules : SDXL et son VAE suffisent."""
+    if not MODELS_DIR or not (MODELS_DIR / 'offline-models.json').is_file():
+        return
+    repos = [repo for repo in OFFLINE_MODELS if repo != 'microsoft/TRELLIS-image-large']  # sous TRELLIS.2-4B
+    if not with_trellis:
+        repos = [repo for repo in repos if repo in (JOB['image_model'], 'madebyollin/sdxl-vae-fp16-fix')]
+    record('copying_models', repos=repos)
+    shutil.rmtree(LOCAL_MODELS, ignore_errors=True)
+    started, total = time.monotonic(), 0
+    for repo in repos:
+        if not (MODELS_DIR / repo).is_dir():
+            continue
+        for source in sorted(p for p in (MODELS_DIR / repo).rglob('*') if p.is_file()):
+            target = LOCAL_MODELS / source.relative_to(MODELS_DIR)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+            total += target.stat().st_size
+        print(f'Copie {repo} : {total / 1e9:.1f} Go en {time.monotonic() - started:.0f} s', flush=True)
+    shutil.copyfile(MODELS_DIR / 'offline-models.json', LOCAL_MODELS / 'offline-models.json')  # copie complete
+    seconds = max(time.monotonic() - started, 1e-3)
+    record('models_copied', gb=round(total / 1e9, 2), seconds=round(seconds),
+           mb_per_s=round(total / 1e6 / seconds))
 
 
 def prepare_env():
@@ -346,7 +389,9 @@ def make_image():
     import torch
     from diffusers import AutoencoderKL, StableDiffusionXLPipeline
 
-    record('generating_image')
+    record('generating_image', model=model_path(JOB['image_model']))
+    loading = time.monotonic()
+    watch_loading()
     # Le VAE SDXL d'origine produit des NaN (images noires) en fp16 ; celui-ci est corrige.
     vae = AutoencoderKL.from_pretrained(model_path('madebyollin/sdxl-vae-fp16-fix'),
                                         torch_dtype=torch.float16)
@@ -357,6 +402,8 @@ def make_image():
     except (OSError, ValueError):
         pipe = StableDiffusionXLPipeline.from_pretrained(model_path(JOB['image_model']), **kwargs)
     pipe.to('cuda')
+    faulthandler.cancel_dump_traceback_later()
+    models_seconds = round(time.monotonic() - loading)
     pipe.enable_vae_slicing()
     prompt = JOB['prompt'].strip().rstrip('.') + STYLE['suffix']
     tokens = len(pipe.tokenizer(prompt)['input_ids']) - 2
@@ -374,7 +421,7 @@ def make_image():
             raise RuntimeError(f"SDXL a produit une image noire (graine {seed}, probablement des NaN)")
         images.append(image)
         record('image_ready', full_prompt=prompt, prompt_tokens=tokens, seed=seed,
-               done=len(images), total=len(seeds))
+               done=len(images), total=len(seeds), models_seconds=models_seconds)
     if len(images) == 1:
         images[0].save(REFERENCE)
         return
@@ -417,7 +464,9 @@ def infer():
     from trellis2.pipelines import samplers
     from trellis2.modules.image_feature_extractor import DinoV3FeatureExtractor
 
-    record('loading_models')
+    record('loading_models', model=model_path(TRELLIS_REPO))
+    loading = time.monotonic()
+    watch_loading()
     # La cascade 1024 de Microsoft utilise les modeles de forme 512 et 1024.
     relief = float(JOB['relief_mm']) > 0
     Trellis2ImageTo3DPipeline.model_names_to_load = [
@@ -445,8 +494,10 @@ def infer():
             model.convert_to(torch.float32 if name == 'sparse_structure_flow_model' else torch.float16)
 
     image = pipe.preprocess_image(Image.open(REFERENCE))
+    faulthandler.cancel_dump_traceback_later()
     image.save(OUT / 'conditioning.png')
-    record('preprocessed', background_model=background_model, conditioning_size=list(image.size))
+    record('preprocessed', background_model=background_model, conditioning_size=list(image.size),
+           models_seconds=round(time.monotonic() - loading))
     pipe.rembg_model = None
     gc.collect()
     torch.cuda.empty_cache()
