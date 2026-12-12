@@ -36,7 +36,7 @@ DEFAULTS = dict(
     plein=True,                  # remplit la peau double du remeshing (sinon STL creux, ~0,01 mm de paroi)
     fermeture_mm=0.8,            # fentes plus etroites que 2 x fermeture bouchees (bords de manteau ouverts)
     interieur=True,              # remplit aussi l'interieur ouvert par un trou de la peau (bas de robe, tutu)
-    epaisseur_min_mm=0.0,        # > 0 : feuilles plus fines (voiles, bords de cape) epaissies a ~cette valeur (en test)
+    epaisseur_min_mm=0.6,        # feuilles plus fines (voiles de tutu, bords de cape) epaissies a ~cette valeur (0 = non)
     nettete=3.0,                 # traits nets : accentue rainures et aretes de la forme, lisse les facettes (0 = non)
     details_image_mm=0.12,       # details fins de l'image de reference reportes sur la face visible (0 = non)
     debruitage=True,             # debruitage qui garde les aretes : grain, dents de scie, peau d'orange

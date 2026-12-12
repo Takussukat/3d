@@ -135,9 +135,11 @@ un trou plus large que la fermeture (bas de robe ou de tutu, dessous du harfang)
 entrait par le trou et le corps restait une peau de 0,1 mm (5 figurines écartées « creuses » du 09
 au 11/12). L'air presque enfermé (≥ 85 % des directions bloquées) et bordé surtout de peau mince
 est maintenant rempli (`plein.interieur`) ; une fente entre deux volumes épais (bâton contre le
-manteau) reste vide. `--sans-interieur` pour comparer. En test : les vraies feuilles de moins de
-0,5 mm (voiles de tutu, bords de cape) épaissies à ~0,6 mm autour de leur plan médian
-(`--epaisseur-min 0.6`, `plein.feuilles` ; 0 par défaut tant que ce n'est pas validé).
+manteau) reste vide (`--sans-interieur` pour comparer). Les vraies feuilles de moins de 0,5 mm
+(voiles de tutu, bords de cape), loin de tout volume épais, sont épaissies à ~0,6 mm
+(`plein.feuilles`, `--epaisseur-min`, 0 = non). Validé sur Kaggle le 2026-12-12 (lot
+`reprise-2026-12-11`) : ange, ballerine et santon au fagot, écartés creux, sortent pleins (surface
+en feuille 0,2 à 1,7 % au lieu de 38 à 62 %) ; ~50 s de plus par figurine.
 
 Vérifier pour chaque figurine `repair_report.json` : statut `TOPOLOGY_AND_SAMPLED_DRIFT_PASS` et
 `base.ok = true` (depuis le 2026-12-12, l'encombrement est comparé à l'original sans les éclats

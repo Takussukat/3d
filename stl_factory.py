@@ -264,8 +264,8 @@ def main():
         p.add_argument('--sans-debruitage', action='store_true', help='garder le grain de TRELLIS')
         p.add_argument('--sans-interieur', action='store_true',
                        help="ne pas remplir l'interieur ouvert par un trou (comparaison)")
-        p.add_argument('--epaisseur-min', type=float, default=0.0,
-                       help='feuilles plus fines epaissies a cette valeur, en mm (0 = non ; en test)')
+        p.add_argument('--epaisseur-min', type=float, default=0.6,
+                       help='feuilles plus fines epaissies a cette valeur, en mm (0 = non)')
         p.add_argument('--triangles', type=int, default=2_500_000,
                        help='STL final allege a N triangles (0 = tout garder)')
         if command == 'texte':
@@ -290,8 +290,8 @@ def main():
     p.add_argument('--sans-debruitage', action='store_true', help='garder le grain de TRELLIS')
     p.add_argument('--sans-interieur', action='store_true',
                    help="ne pas remplir l'interieur ouvert par un trou (comparaison)")
-    p.add_argument('--epaisseur-min', type=float, default=0.0,
-                   help='feuilles plus fines epaissies a cette valeur, en mm (0 = non ; en test)')
+    p.add_argument('--epaisseur-min', type=float, default=0.6,
+                   help='feuilles plus fines epaissies a cette valeur, en mm (0 = non)')
     p.add_argument('--triangles', type=int, default=2_500_000, help='STL final allege (0 = tout garder)')
     p.add_argument('--no-wait', action='store_true')
     p.add_argument('--dry-run', action='store_true')
