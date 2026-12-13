@@ -58,3 +58,6 @@ objet | wooden toy jester puppet standing, both arms raised, three-pointed hat w
 animal | young husky dog standing on four legs, red knitted scarf around its neck, curled tail, ears up, head turned
 objet | victorian porcelain doll standing, long ruffled dress, lace collar, bonnet, holding a small teddy bear against her chest with both hands
 objet | carousel horse on a twisted pole, prancing with front legs raised, ornate saddle and bridle, flowing mane and tail
+animal | tabby cat standing on four legs, tail curled upward, large ribbon bow around its neck, head turned
+objet | teddy bear standing upright, knitted scarf and bobble hat, arms slightly open
+personnage | elderly toymaker with round glasses and apron, holding a wooden toy horse in his right hand, left hand on his hip
