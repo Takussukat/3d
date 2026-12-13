@@ -101,7 +101,9 @@ d'anatomie = variante rejetée, même si elle est la plus belle. Critères, dans
 3. silhouette lisible et **élancée** (bras et jambes détachés du corps, pas un bloc compact),
    membres et accessoires assez épais, peu d'éléments fins détachés ;
 4. fond uni sans décor ; à qualité égale, préférer une variante sans socle généré
-   (SDXL en dessine souvent un malgré le négatif ; il se retrouve alors sur notre socle rond).
+   (SDXL en dessine souvent un malgré le négatif ; il se retrouve alors sur notre socle rond) ;
+5. à qualité égale, l'image la **plus grise** : la peinture (damier, taches, galons) est reportée sur la
+   figurine en faux relief par l'étape « détails de l'image » (damier de la culotte du pantin, 2026-12-12).
 
 Si aucune variante n'est correcte, écarter la figurine du jour (3 au lieu de 4, le noter).
 Commencer `build/jour/lot.json` par la 3D du jour : chemin absolu de l'image choisie, et `size`/`socle`
@@ -122,7 +124,10 @@ de la planche (`size_mm`/`base_mm` de son `summary.json`) quand ils diffèrent d
   visibles, du vide autour du corps. Jamais de sujet massif et compact (maison, chalet, animal assis
   tout rond, pile de cadeaux, tasse, lanterne) : il sature la mémoire GPU et est abandonné au bout de
   45 min (ourson polaire et chalet du 2026-12-06).
-- Pour chacun, un prompt anglais de 30 mots maximum : le sujet, sa pose, ses accessoires.
+- Pour chacun, un prompt anglais de 30 mots maximum : le sujet, sa pose, ses accessoires, **sans mot de
+  couleur** (red, golden, striped…) : SDXL peint alors la figurine ; sur 120 variantes du style `noel`, 1 sur 4
+  sortait franchement peinte. Le style `noel-gris` (matière grise en tête du prompt, couleurs en négatif)
+  donnait 4 images grises sur 4 le 2026-12-12 : à adopter (`THEME_STYLE=noel-gris`) si l'utilisateur le décide.
   Pas de mots de style (le style `THEME_STYLE` les ajoute). Préférer objets tenus près du corps,
   formes épaisses, pas de fumée, neige qui tombe, guirlandes lumineuses ni mèches fines.
 - **Une action simple, deux mains au plus** : dire ce que fait chaque main (« holding a lantern in
