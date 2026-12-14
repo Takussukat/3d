@@ -33,7 +33,9 @@ neuf démarre souvent en quelques minutes. Le 12/12 : sessions bloquées à 06:5
 (70 min) et 15:24 (encore en file à 17:50), pendant que des envois neufs démarraient en 1 à 3 min (11:27,
 11:46, 17:47, ce dernier sur un autre kernel alors que celui de 15:24 restait bloqué). Ce n'est donc pas
 seulement un manque de GPU : une session peut rester coincée dans la file. Les kernels CPU démarrent
-toujours aussitôt ; couper Internet (`--hors-ligne`) ne change rien. La nuit, la file était vide (lot
+toujours aussitôt ; couper Internet (`--hors-ligne`) ne change rien. Le 14/12 la règle du secours a joué :
+lot envoyé à 00:40 UTC sur `stl-factory` (resté en file 52 min, démarré à 01:32), renvoyé à 01:11 sur
+`stl-factory-2` (démarré à 01:17, fini à 02:27) ; l'utilisateur a pu annuler le doublon. La nuit, la file était vide (lot
 envoyé le 12/12 à 01:13, heure de Paris : démarré sans attente), d'où la tâche à 01:37.
 
 Règle (la CLI ne sait pas annuler, seul kaggle.com le peut) :
