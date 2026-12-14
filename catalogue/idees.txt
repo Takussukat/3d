@@ -61,3 +61,7 @@ objet | carousel horse on a twisted pole, prancing with front legs raised, ornat
 animal | tabby cat standing on four legs, tail curled upward, large ribbon bow around its neck, head turned
 objet | teddy bear standing upright, knitted scarf and bobble hat, arms slightly open
 personnage | elderly toymaker with round glasses and apron, holding a wooden toy horse in his right hand, left hand on his hip
+creche | provencal santon miller standing, carrying a heavy flour sack on his back with both hands holding the straps, flat cap, long apron
+animal | goose standing on two webbed feet, wings folded, long curved neck, ribbon bow around its neck, head turned
+objet | rag doll standing, yarn hair in two braids, patched dress with apron, button eyes, arms slightly open
+personnage | pastry chef standing, tall chef hat and apron, holding a large star-shaped gingerbread cookie in both hands, smiling
