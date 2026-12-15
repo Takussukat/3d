@@ -238,3 +238,27 @@ refusé (403), le signaler sans s'y attarder : l'historique de référence est s
 Message final : les figurines publiées (nom, hauteur, lien du dataset), celles écartées et
 pourquoi, le temps GPU consommé, le temps passé en file Kaggle, les 4 figurines prévues pour le
 lendemain, et une planche des rendus de face.
+
+## 10. Lot supplémentaire à la demande (« génère un nouveau lot »)
+
+Hors production de nuit, sans toucher au kernel `stl-factory` ni à son dataset d'entrée (le lot de
+01:37 en dépend) : tout passe par le kernel `stl-factory-b` et le dataset `stl-factory-input-b`
+(créés par `stl_factory.py` au premier envoi), et tout porte le suffixe `-b`. Fait les 13 et 15
+décembre ; ~2 h de bout en bout, dont ~1 h 40 de GPU, à prendre sur le quota de 30 h par semaine.
+
+1. 4 idées jamais publiées (`catalogue/idees.txt`, `catalogue/historique.csv`), écrites dans
+   `build/jour/planches-c.json` (name, prompt, size, socle).
+2. Planches, ~17 min :
+   `python stl_factory.py --kernel stl-factory-b --input-dataset stl-factory-input-b lot build/jour/planches-c.json --name planches-DATE-b --variantes 6 --style noel-gris --no-wait`
+   puis, une fois COMPLETE, `python stl_factory.py --kernel stl-factory-b recuperer --name planches-DATE-b`.
+3. Choix des variantes en grand (section 3), puis `build/jour/lot-c.json` (name, image, seed, prompt,
+   size, socle).
+4. 3D, ~1 h 20 : même commande avec `lot build/jour/lot-c.json --name lot-DATE-b --finesse 1536 --style noel-gris`,
+   puis `recuperer --kernel stl-factory-b --name lot-DATE-b`. La règle de la file d'attente (30 min,
+   `python stl_factory.py --kernel stl-factory-b relancer`) vaut aussi ici.
+5. Contrôle chiffré **et** rendus des 4 figurines (section 5), descriptions (section 6), puis
+   `python -u outils/publier.py resultats/lot-DATE-b --date DATE-b --planches resultats/planches-DATE-b --user yassineblhr`
+   → dataset `figurines-DATE-b`. Historique dans Git comme à la section 8.
+
+Le style `noel-gris` (statuette grise, sans mot de couleur dans les prompts) donne des images plus
+sobres que `noel` ; la production de nuit reste en `noel` tant que l'utilisateur n'a pas tranché.
