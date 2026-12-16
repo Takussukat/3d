@@ -69,3 +69,7 @@ creche | nativity ox standing on four legs, broad shoulders, curved horns, head 
 animal | draft horse standing on four thick legs, braided mane, ribbon bow in the mane, harness collar, head turned
 personnage | old storyteller with long beard and round cap, long robe, holding a thick book against his chest with both hands, smiling
 objet | wooden toy robot standing, boxy body and limbs, round head, big round eyes, arms at its sides
+personnage | victorian town crier standing, tricorn hat and long coat, ringing a large handbell in his raised right hand, left hand on his hip
+creche | provencal santon old woman standing, headscarf and shawl, long skirt, leaning on a walking stick with her right hand, small basket on her left arm
+animal | saint bernard dog standing on four thick legs, small barrel hanging from its collar, floppy ears, head turned
+objet | wooden christmas incense smoker figure standing, round hat, long coat with big buttons, thick moustache, pipe in his mouth, hands in coat pockets
