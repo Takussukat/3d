@@ -24,7 +24,18 @@ kaggle kernels list --mine | head -3                         # vérifie l'accès
 ```
 
 Si Kaggle répond 401/403 ou « no rule allows host », s'arrêter et le signaler : jeton ou réseau à
-corriger dans l'environnement « 3d ».
+corriger dans l'environnement « 3d ». Exception : `kaggle datasets status yassineblhr/figurines-DATE`
+répond 403 (« Permission 'datasets.get' was denied ») quand ce dataset n'existe pas encore, ce qui est
+le cas normal avant la publication (« ready » = déjà publié) ; le jeton est bon si `kaggle kernels status`
+répond.
+
+**Kaggle : pas de rafale d'appels au démarrage.** Le 17/12, 7 appels en quelques secondes (3 `kernels
+status`, 3 pages de `datasets list`, puis des essais) ont déclenché une limite de débit (429, `Retry-After`
+jusqu'à 950 s, prolongé par chaque essai) sur les appels `datasets` : le lot est parti à 01:34 UTC au lieu
+de 00:42. Au démarrage : un appel à la fois, 5 s d'écart au moins, une seule page de `datasets list`, et
+en cas de 429 ne rien refaire pendant le délai (`curl -si -X POST ... | grep Retry-After` le donne ;
+les appels `kernels` restent possibles). La garde du jour se vérifie avec un seul
+`kaggle datasets status yassineblhr/figurines-DATE`.
 
 ## Kaggle en file d'attente (QUEUED)
 
