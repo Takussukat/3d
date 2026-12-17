@@ -73,3 +73,7 @@ personnage | victorian town crier standing, tricorn hat and long coat, ringing a
 creche | provencal santon old woman standing, headscarf and shawl, long skirt, leaning on a walking stick with her right hand, small basket on her left arm
 animal | saint bernard dog standing on four thick legs, small barrel hanging from its collar, floppy ears, head turned
 objet | wooden christmas incense smoker figure standing, round hat, long coat with big buttons, thick moustache, pipe in his mouth, hands in coat pockets
+personnage | christmas elf girl standing, pointed hat with a pompom, long braids, short dress, pointed shoes, small jingle bell in her raised right hand, left hand on her hip
+creche | provencal santon baker standing, tall cap and apron, holding a large round loaf of bread against his chest with both hands, smiling
+animal | proud rooster standing on two legs, large comb, long curved tail feathers, wings folded, head turned
+objet | pierrot clown doll standing, wide ruffled collar, pointed hat, long baggy sleeves and trousers, arms at his sides
