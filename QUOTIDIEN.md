@@ -1,10 +1,11 @@
 # Production quotidienne : 4 figurines du thème en cours
 
-**Thème en cours : NOËL** (depuis le 2026-12-05), style `noel`. Le thème est défini par
-`catalogue/idees.txt` et `THEME_STYLE` ci-dessous ; l'ancien thème fantasy JDR (style `miniature`)
-est archivé dans `catalogue/idees-fantasy.txt`.
+**Thème en cours : NOËL** (depuis le 2026-12-05), style `noel-gris` : statuettes grises, adoptées le
+2026-12-18 sur décision de l'utilisateur (le style `noel`, plus coloré, reste disponible). Le thème est
+défini par `catalogue/idees.txt` et `THEME_STYLE` ci-dessous ; l'ancien thème fantasy JDR (style
+`miniature`) est archivé dans `catalogue/idees-fantasy.txt`.
 
-`THEME_STYLE=noel`
+`THEME_STYLE=noel-gris`
 
 Procédure suivie chaque jour par la session automatique (tâche planifiée à 01:37, heure de Paris).
 Tout se passe dans le dépôt, sur la branche de travail. **Une seule session GPU Kaggle par jour**
@@ -98,7 +99,7 @@ jour comme à la section 4, les écrire dans `build/jour/planches.json` (sans `"
 d'abord les planches seules ; deux sessions GPU ce jour-là, planches dans `resultats/planches-DATE` :
 
 ```bash
-python stl_factory.py lot build/jour/planches.json --name planches-DATE --variantes 6 --style noel --no-wait
+python stl_factory.py lot build/jour/planches.json --name planches-DATE --variantes 6 --style noel-gris --no-wait
 ```
 
 ## 3. Choisir la meilleure variante de chaque figurine
@@ -140,11 +141,15 @@ de la planche (`size_mm`/`base_mm` de son `summary.json`) quand ils diffèrent d
   50 mm du 2026-12-18 (grand panache de queue, graine 45) est tombé en « CUDA out of memory » au
   décodage 1536 (14,3 Go utilisés sur 14,6, 21 min de calcul perdues) ; les 3 autres figurines du
   lot sont passées, et le lot n'en publie que 3.
-- Pour chacun, un prompt anglais de 30 mots maximum : le sujet, sa pose, ses accessoires, **sans mot de
-  couleur** (red, golden, striped…) : SDXL peint alors la figurine ; sur 120 variantes du style `noel`, 1 sur 4
-  sortait franchement peinte. Le style `noel-gris` (matière grise en tête du prompt, couleurs en négatif)
-  donnait 4 images grises sur 4 le 2026-12-12 : à adopter (`THEME_STYLE=noel-gris`) si l'utilisateur le décide.
-  Pas de mots de style (le style `THEME_STYLE` les ajoute). Préférer objets tenus près du corps,
+- Pour chacun, un prompt anglais : le sujet, sa pose, ses accessoires, **sans mot de couleur** (red,
+  golden, striped…) : SDXL peint alors la figurine ; sur 120 variantes du style `noel`, 1 sur 4 sortait
+  franchement peinte. Le style `noel-gris` (matière grise en tête du prompt, couleurs en négatif),
+  adopté le 2026-12-18, donnait 4 images grises sur 4 le 2026-12-12.
+  Pas de mots de style (le style `THEME_STYLE` les ajoute). **35 tokens CLIP au plus** pour le sujet
+  (environ 25 mots) : en `noel-gris`, le préfixe prend 7 tokens et le suffixe 33 sur les 75 que lit
+  SDXL (40 pour le sujet en `noel`) ; au-delà, la fin du suffixe (fond uni, éclairage) est coupée.
+  À vérifier avec `python outils/compter_tokens.py noel-gris --lot build/jour/lot.json`
+  (`pip install transformers` : le tokenizer seul suffit). Préférer objets tenus près du corps,
   formes épaisses, pas de fumée, neige qui tombe, guirlandes lumineuses ni mèches fines.
 - **Une action simple, deux mains au plus** : dire ce que fait chaque main (« holding a lantern in
   his right hand, left hand on his hip »). Jamais deux actions qui demandent trois mains : le santon
@@ -164,7 +169,7 @@ Finir `build/jour/lot.json` par leurs planches (`"variantes": 6`) :
 ## 5. Le lot du jour : 3D du jour et planches du lendemain (~1 h 45)
 
 ```bash
-python stl_factory.py lot build/jour/lot.json --name lot-DATE --finesse 1536 --style noel --no-wait
+python stl_factory.py lot build/jour/lot.json --name lot-DATE --finesse 1536 --style noel-gris --no-wait
 ```
 
 Une seule session GPU : la 3D des figurines du jour d'abord, puis les planches du lendemain
@@ -275,4 +280,4 @@ décembre ; ~2 h de bout en bout, dont ~1 h 40 de GPU, à prendre sur le quota d
    → dataset `figurines-DATE-b`. Historique dans Git comme à la section 8.
 
 Le style `noel-gris` (statuette grise, sans mot de couleur dans les prompts) donne des images plus
-sobres que `noel` ; la production de nuit reste en `noel` tant que l'utilisateur n'a pas tranché.
+sobres que `noel` ; depuis le 2026-12-18, c'est aussi le style de la production de nuit.

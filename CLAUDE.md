@@ -33,9 +33,11 @@ Répondre en français.
   `stl_factory.py relancer` renvoie le même travail en session neuve sur `stl-factory-2` (la CLI ne sait pas annuler).
   `--hors-ligne` (expérimental, kernels `preparer-hors-ligne` refaits le 2026-12-12) : sans Internet, modèles
   copiés sur le disque local ; pas validé de bout en bout, et il attend en file autant que le mode normal.
-  `--style noel` (thème en cours depuis le 2026-12-05 : figurines de Noël, 60 mm, socle 40) ; idées dans
+  `--style noel-gris` (thème en cours depuis le 2026-12-05 : figurines de Noël, 60 mm, socle 40 ; statuettes
+  grises depuis le 2026-12-18, le style `noel` reste disponible) ; idées dans
   `catalogue/idees.txt`, ancien thème fantasy dans `catalogue/idees-fantasy.txt`.
-  Les suffixes de `STYLES` doivent rester courts : SDXL tronque à 75 tokens (miniature = 31 tokens). Il intègre le travail dans la ligne `JOB = {}  # @@JOB@@`,
+  Les suffixes de `STYLES` doivent rester courts : SDXL tronque à 75 tokens (miniature = 31 tokens ; noel-gris :
+  préfixe 7 + suffixe 33, il reste 35 tokens pour le sujet, à compter avec `outils/compter_tokens.py`). Il intègre le travail dans la ligne `JOB = {}  # @@JOB@@`,
   pousse le kernel, attend la fin et télécharge les sorties dans `resultats/`.
 
 ## Contraintes
