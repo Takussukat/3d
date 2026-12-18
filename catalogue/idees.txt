@@ -77,3 +77,7 @@ personnage | christmas elf girl standing, pointed hat with a pompom, long braids
 creche | provencal santon baker standing, tall cap and apron, holding a large round loaf of bread against his chest with both hands, smiling
 animal | proud rooster standing on two legs, large comb, long curved tail feathers, wings folded, head turned
 objet | pierrot clown doll standing, wide ruffled collar, pointed hat, long baggy sleeves and trousers, arms at his sides
+personnage | street chestnut seller standing, flat cap and long coat, fingerless gloves, holding a paper cone of roasted chestnuts in both hands against his chest, smiling
+creche | wise man standing, crown and long embroidered cape, holding a small jar of myrrh in both hands against his chest, long beard
+animal | camel standing on four legs, single hump, long neck, saddle blanket, head turned
+personnage | santa claus walking, long fur-trimmed coat, holding a lantern in his right hand, left hand on his belt, long beard, smiling
