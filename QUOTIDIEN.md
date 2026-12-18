@@ -136,7 +136,10 @@ de la planche (`size_mm`/`base_mm` de son `summary.json`) quand ils diffèrent d
 - **Formes élancées seulement** (finesse 1536 sur T4) : personnages ou animaux debout, membres
   visibles, du vide autour du corps. Jamais de sujet massif et compact (maison, chalet, animal assis
   tout rond, pile de cadeaux, tasse, lanterne) : il sature la mémoire GPU et est abandonné au bout de
-  45 min (ourson polaire et chalet du 2026-12-06).
+  45 min (ourson polaire et chalet du 2026-12-06). Même un animal debout peut échouer : le coq de
+  50 mm du 2026-12-18 (grand panache de queue, graine 45) est tombé en « CUDA out of memory » au
+  décodage 1536 (14,3 Go utilisés sur 14,6, 21 min de calcul perdues) ; les 3 autres figurines du
+  lot sont passées, et le lot n'en publie que 3.
 - Pour chacun, un prompt anglais de 30 mots maximum : le sujet, sa pose, ses accessoires, **sans mot de
   couleur** (red, golden, striped…) : SDXL peint alors la figurine ; sur 120 variantes du style `noel`, 1 sur 4
   sortait franchement peinte. Le style `noel-gris` (matière grise en tête du prompt, couleurs en négatif)
