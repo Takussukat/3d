@@ -81,3 +81,7 @@ personnage | street chestnut seller standing, flat cap and long coat, fingerless
 creche | wise man standing, crown and long embroidered cape, holding a small jar of myrrh in both hands against his chest, long beard
 animal | camel standing on four legs, single hump, long neck, saddle blanket, head turned
 personnage | santa claus walking, long fur-trimmed coat, holding a lantern in his right hand, left hand on his belt, long beard, smiling
+personnage | woodcutter standing, wool hat and thick jacket, holding a small stylized fir tree upright in his right hand, left hand on his hip, smiling
+creche | provencal santon hunter standing, wide hat and long cloak, holding a hare by its ears in his right hand, left hand on his hip
+animal | nativity goat standing on four legs, curved horns, small beard, head turned
+objet | wooden toy knight standing, visored helmet, round shield on his left arm, right hand on the hilt of a sheathed sword
